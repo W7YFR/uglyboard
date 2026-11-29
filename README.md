@@ -10,8 +10,8 @@ editor. It takes a build from a list of parts and connections to a finished boar
 - **Wire list.** Each connection's wire type, length, gauge and strip length, with a checklist for the build.
 - **Live pages.** The pages in your browser update as you or an agent edit the project files.
 
-**Status:** early. `build` and `check` work on the netlist and the schematics. `serve`, the layout editor, the
-autorouter and the wire list are not built yet. [ROADMAP.md](ROADMAP.md) has the plan.
+**Status:** early. `build`, `check` and `serve` work on the netlist and the schematics. The layout editor,
+the autorouter and the wire list are not built yet. [ROADMAP.md](ROADMAP.md) has the plan.
 
 ## Install
 
@@ -35,7 +35,7 @@ uv add "uglyboard @ git+https://github.com/W7YFR/uglyboard@v0.1.0"
 |---|---|
 | `uglyboard build [project]` | Writes `netlist.md`, and from `schematic.py`, `schematics.html`, `schematics.md` and one SVG per sheet. |
 | `uglyboard check [project]` | Prints each problem in the netlist and the drawing on its own line. `--offline` downloads nothing. |
-| `uglyboard serve [project]` | Not built yet. It will serve the project's pages at `127.0.0.1` and reload them as files change. |
+| `uglyboard serve [project]` | Serves the project's pages at `127.0.0.1`, and rebuilds and reloads them as files change. |
 
 `project` is the project folder. The default is the current folder. Every command gives the same output for the
 same files. A command that finds a problem prints it as `file:line: item: what is wrong` and exits with status 1.
@@ -65,6 +65,29 @@ out = "hardware"
 uglyboard check examples/vail-xiao
 uglyboard build examples/vail-xiao
 ```
+
+## Live pages
+
+```sh
+uglyboard serve examples/vail-xiao --open
+```
+
+`uglyboard serve` builds the project, then serves its pages at `http://127.0.0.1:8765/`. When port 8765 is in
+use, as by another project's server, it takes the next free port, up to 8864, and prints the address it uses.
+`--port` asks for one port, and stops with an error when that port is in use.
+
+When you or an agent save a project file, the server builds again, and each open page reloads within about a
+second. A page keeps its place on the page when it reloads. When the build finds a problem, each open page shows the
+problem at the top and keeps the last good build.
+
+- The server listens on `127.0.0.1` only. No other machine can reach it.
+- It answers only to `127.0.0.1` and `localhost`, so a web page cannot reach it through a name that points at your
+  machine.
+- It serves files inside the project folder only, and no hidden files, such as `.git`.
+- It writes only `layout.json` and `build.json`, at the top of the project folder, sent as JSON with `PUT`. It
+  refuses a write sent from a page on another site.
+- The pages on disk do not change. The server adds the reload script as it sends each page, so a page opened from
+  disk works as before.
 
 ## netlist.toml
 

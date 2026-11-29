@@ -28,9 +28,9 @@ def test_no_command_prints_help(capsys):
     assert "usage: uglyboard" in capsys.readouterr().out
 
 
-def test_serve_is_not_built_yet(capsys):
-    assert cli.main(["serve"]) == 1
-    assert capsys.readouterr().err.strip() == "uglyboard serve is not built yet."
+def test_serve_refuses_a_bad_port(tmp_path, capsys):
+    assert cli.main(["serve", "--port", "70000", str(tmp_path)]) == 1
+    assert "is not a port" in capsys.readouterr().err
 
 
 def test_a_project_that_is_not_a_folder(tmp_path, capsys):

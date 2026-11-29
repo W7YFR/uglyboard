@@ -53,12 +53,15 @@ class Project:
         assert spec and spec.loader
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
+        # No __pycache__ folder in the user's project.
+        cache, sys.dont_write_bytecode = sys.dont_write_bytecode, True
         try:
             spec.loader.exec_module(module)
         except Exception as e:  # The project's own code: report it, do not crash.
             return None, [Problem(SCHEMATIC, "", f"schematic.py stopped with an error: {type(e).__name__}: {e}")]
         finally:
             sys.modules.pop(name, None)
+            sys.dont_write_bytecode = cache
         page = getattr(module, "PAGE", None)
         if not isinstance(page, Page):
             return None, [Problem(SCHEMATIC, "", "schematic.py has no PAGE. End it with PAGE = Page(...).")]
