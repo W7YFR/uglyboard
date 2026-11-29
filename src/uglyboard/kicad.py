@@ -121,6 +121,9 @@ class Footprint:
     kicad_id: str | None = None
     # Friendly pin names, each to a pad name, as {"K": "1", "A": "2"} for a diode.
     aliases: dict[str, str] = field(default_factory=dict)
+    # The hole of each pad on a 2.54 mm grid, in pad order, as (column, row) from the first pad. Only for a
+    # footprint whose pads are off the grid, as a TO-92 with its legs spread. None: round the pads to the grid.
+    holes: tuple[tuple[int, int], ...] | None = None
 
     @property
     def pad_names(self) -> set[str]:

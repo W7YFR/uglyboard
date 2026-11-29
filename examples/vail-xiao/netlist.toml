@@ -25,13 +25,13 @@ notes = "on headers, so the RST pads stay reachable"
 [[parts]]
 ref = "J1"
 value = "key jack, TRRS breakout board (tip, ring1, ring2, sleeve)"
-pins = ["tip", "ring1", "ring2", "sleeve"]
+footprint = "trrs-breakout"
 notes = "paddle or straight key. A TRS plug's sleeve touches ring2 too"
 
 [[parts]]
 ref = "J2"
 value = "headphone jack, switched, PCB mount (T, R, sleeve, T′, R′)"
-pins = ["tip", "ring", "sleeve", "tip_sw", "ring_sw"]
+footprint = "smartcool-jack"
 notes = """\
 tip_sw (T′) and ring_sw (R′) touch the tip and ring springs only with no plug in. Either one works for BUZ_DRIVE \
 because T and R are tied"""
@@ -39,7 +39,7 @@ because T and R are tied"""
 [[parts]]
 ref = "J3"
 value = "radio jack, TRRS breakout board (tip, ring1, ring2, sleeve)"
-pins = ["tip", "ring1", "ring2", "sleeve"]
+footprint = "trrs-breakout"
 notes = "A TRS plug's sleeve touches ring2 too"
 
 [[parts]]
@@ -119,13 +119,13 @@ notes = "sets the buzzer's top volume, between 5V and VR1"
 [[parts]]
 ref = "VR1"
 value = "10k 3386 trimmer, 0.5 W"
-pins = ["1", "2", "3"]
+footprint = "trimmer-3386"
 notes = "buzzer volume. It carries the buzzer current (about 0.08 W average at worst)"
 
 [[parts]]
 ref = "VR2"
 value = "50k 3386 trimmer, 0.5 W"
-pins = ["1", "2", "3"]
+footprint = "trimmer-3386"
 notes = "headphone volume, in the sleeve return"
 
 # ---- nets -------------------------------------------------------------------

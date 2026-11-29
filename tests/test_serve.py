@@ -398,9 +398,37 @@ def test_the_banner_pushes_the_page_down_and_can_be_hidden(server):
 def test_a_footprint_missing_from_the_cache_says_how_to_get_it(server, project):
     netlist = project / "netlist.toml"
     netlist.write_text(netlist.read_text().replace('footprint = "buzzer-12mm"', 'footprint = "header-1x2"'))
+    # Wait for the cache message itself: a rebuild can first see the file half written, and report that.
     deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and not server.state.problems:
+    while time.monotonic() < deadline and not any("is not in the cache" in line for line in server.state.problems):
         time.sleep(0.05)
     assert server.state.kind == "check"
-    assert any("is not in the cache" in line for line in server.state.problems)
+    assert any("is not in the cache" in line for line in server.state.problems), server.state.problems
     assert "Run uglyboard check once, or restart uglyboard serve" in server.state.problems[-1]
+
+
+def test_the_index_lists_the_layout_page_too(server, project):
+    (project / "out" / "layout.html").write_text("<p>layout</p>")
+    status, _, body = request(server, "GET", "/")
+    assert status == 200
+    assert 'href="/out/layout.html"' in body and 'href="/out/schematics.html"' in body
+
+
+def test_the_banner_gets_layout_problems_but_not_work_still_to_do(server, project):
+    layout_json = {"version": 1, "boards": [{"id": "A", "preset": "proto-70x30"}],
+                   "parts": {"R1a": {"board": "A", "at": [5, 5]}, "R1b": {"board": "A", "at": [5, 5]}}}  # fmt: skip
+    (project / "layout.json").write_text(json.dumps(layout_json))
+    expected = "R1a pin 1 and R1b pin 1 are both in this hole."
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not any(expected in line for line in server.state.problems):
+        time.sleep(0.05)
+    lines = server.state.problems
+    assert any(expected in line for line in lines), lines
+    assert not any("not placed" in line or "still to wire" in line for line in lines)
+    # Only work still to do: nothing for the banner.
+    layout_json["parts"] = {"R1a": {"board": "A", "at": [5, 5]}}
+    (project / "layout.json").write_text(json.dumps(layout_json))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and server.state.problems:
+        time.sleep(0.05)
+    assert server.state.problems == []

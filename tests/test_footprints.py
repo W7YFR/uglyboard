@@ -4,7 +4,7 @@ import pytest
 from conftest import fake_mod, fill_cache
 
 from uglyboard import footprints
-from uglyboard.footprints import FRIENDLY, KICAD_TAG, FootprintError, Library, cache_dir, resolve
+from uglyboard.footprints import BUILT_IN, FRIENDLY, KICAD_TAG, FootprintError, Library, cache_dir, resolve
 
 
 def test_friendly_names_resolve():
@@ -22,7 +22,7 @@ def test_unknown_names(name):
 
 def test_every_friendly_name_is_built_in_or_a_kicad_id():
     for name, entry in FRIENDLY.items():
-        assert entry.kicad_id is not None or name == "xiao"
+        assert (entry.kicad_id is None) == (name in BUILT_IN)
 
 
 def test_xiao_is_built_in():

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from uglyboard import __version__
 from uglyboard.footprints import Library
-from uglyboard.project import Project, build, check
+from uglyboard.project import Project, build, check_all
 from uglyboard.serve import DEFAULT_PORT, PORT_TRIES, PortsInUse, open_server
 
 COMMANDS = {
@@ -35,6 +35,17 @@ def parser() -> argparse.ArgumentParser:
                 "--offline",
                 action="store_true",
                 help="Use only footprints already in the cache. Download nothing.",
+            )
+            cmd.add_argument(
+                "--todo",
+                action="store_true",
+                help="Also list the layout's work still to do: each connection still to wire, by net, and each part "
+                "not placed.",
+            )
+            cmd.add_argument(
+                "--complete",
+                action="store_true",
+                help="Fail when the layout has work still to do, as for a project that should be finished.",
             )
         if name == "serve":
             cmd.add_argument(
@@ -73,14 +84,35 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote {files} to {_shown(project.out)}.")
         return 0
 
-    problems = check(project, Library(offline=args.offline))
+    problems, report = check_all(project, Library(offline=args.offline))
     for problem in problems:
         print(problem, flush=True)
+    if args.todo and report and report.has_todo:
+        _print_todo(report)
+    # The problems go to stdout, one per line. The summary lines go to stderr, so a tool reading stdout, as
+    # uglyboard serve does, gets the problems alone.
+    unfinished = report.todo_summary() if report else ""
+    if unfinished and not args.todo:
+        print(f"{unfinished} Run uglyboard check --todo to list them.", file=sys.stderr, flush=True)
     if problems:
         print(f"Found {_count(problems)}.", file=sys.stderr)
         return 1
+    if unfinished and args.complete:
+        print("The layout is not finished, and --complete asks for a finished one.", file=sys.stderr)
+        return 1
     print("No problems found.")
     return 0
+
+
+def _print_todo(report) -> None:
+    """The layout's work still to do, by net."""
+    print(report.todo_summary())
+    for net, lines in report.by_net():
+        print(f"{net}: {len(lines)} connection{'' if len(lines) == 1 else 's'}")
+        for line in lines:
+            print(f"  {line}")
+    if report.unplaced:
+        print(f"Not placed: {', '.join(report.unplaced)}")
 
 
 def _serve(project: Project, port: int | None, open_browser: bool) -> int:

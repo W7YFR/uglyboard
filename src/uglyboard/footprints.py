@@ -32,6 +32,7 @@ class Friendly:
     kicad_id: str | None  # None for a built-in footprint
     aliases: tuple[tuple[str, str], ...] = ()
     height: float | None = None  # mm above the board, where the footprint name gives it
+    holes: tuple[tuple[int, int], ...] | None = None  # see Footprint.holes
 
 
 # Friendly names. `{n}` in a name stands for a pin count, as `header-1x7`.
@@ -39,13 +40,19 @@ FRIENDLY: dict[str, Friendly] = {
     "axial-0.3in": Friendly("Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal", height=2.5),
     "axial-0.4in": Friendly("Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", height=2.5),
     "do35-0.3in": Friendly("Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal", aliases=(("K", "1"), ("A", "2"))),
-    "to92": Friendly("Package_TO_SOT_THT:TO-92_Inline"),
-    "tactile-6mm": Friendly("Button_Switch_THT:SW_PUSH_6mm"),
+    # On perfboard, a TO-92's legs spread from 1.27 mm to three holes in a row.
+    "to92": Friendly("Package_TO_SOT_THT:TO-92_Inline", holes=((0, 0), (1, 0), (2, 0)), height=5.0),
+    # A 6 mm button's legs, 6.5 × 4.5 mm apart, bend to 3 × 2 holes.
+    "tactile-6mm": Friendly("Button_Switch_THT:SW_PUSH_6mm", holes=((0, 0), (3, 0), (0, 2), (3, 2)), height=5.0),
+    # A 3386 trimmer, vertical, top adjust. Pins 1 and 3 two holes apart, the wiper (2) one hole to the side.
+    "trimmer-3386": Friendly("Potentiometer_THT:Potentiometer_Bourns_3386P_Vertical", height=4.95),
     "buzzer-12mm": Friendly("Buzzer_Beeper:Buzzer_12x9.5RM7.6", aliases=(("+", "1"), ("-", "2")), height=9.5),
     "pot-9mm": Friendly("Potentiometer_THT:Potentiometer_Alps_RK09K_Single_Vertical"),
     "header-1x{n}": Friendly("Connector_PinHeader_2.54mm:PinHeader_1x{n:02d}_P2.54mm_Vertical"),
     "socket-1x{n}": Friendly("Connector_PinSocket_2.54mm:PinSocket_1x{n:02d}_P2.54mm_Vertical"),
     "xiao": Friendly(None),
+    "trrs-breakout": Friendly(None),
+    "smartcool-jack": Friendly(None),
 }
 
 
@@ -64,7 +71,32 @@ def _xiao() -> Footprint:
     return Footprint("XIAO", tuple(pads), (x0, y0, x0 + w, y0 + h), "through-hole")
 
 
-BUILT_IN = {"xiao": _xiao}
+def _trrs_breakout() -> Footprint:
+    """A red TRRS 3.5 mm jack breakout board, standing on a 1 × 4 header with its pins down into the board.
+
+    Pads, in a row from pad "sleeve": sleeve, ring2, ring1, tip. The board is 12 × 17 mm. The header is centered
+    across the 12 mm width, with its pin row 1.27 mm in from one 12 mm end. The jack sits at the other end."""
+    pitch = 2.54
+    pads = tuple(Pad(n, i * pitch, 0.0, 1.7, 1.7, 1.0) for i, n in enumerate(("sleeve", "ring2", "ring1", "tip")))
+    x0 = (3 * pitch - 12.0) / 2
+    return Footprint("TRRS breakout", pads, (x0, -1.27, x0 + 12.0, -1.27 + 17.0), "through-hole", height=16.0)
+
+
+def _smartcool_jack() -> Footprint:
+    """A SmartCool switched 3.5 mm jack breakout, standing on a 1 × 5 header with its pins down into the board.
+
+    Header pins 1 to 5: sleeve, ring, ring switch (R′), tip switch (T′), tip. The board is 25 × 16 mm. The header
+    runs along one 16 mm side, pin 1 3.52 mm from the end, pins 2.54 mm apart. The pin column is about 2 mm in from
+    that side: the 2 mm is an estimate, not a measurement."""
+    pitch = 2.54
+    pads = tuple(Pad(str(i + 1), i * pitch, 0.0, 1.7, 1.7, 1.0) for i in range(5))
+    aliases = {"sleeve": "1", "ring": "2", "ring_sw": "3", "tip_sw": "4", "tip": "5"}
+    return Footprint(
+        "SmartCool jack", pads, (-3.52, -2.0, -3.52 + 16.0, -2.0 + 25.0), "through-hole", height=16.0, aliases=aliases
+    )
+
+
+BUILT_IN = {"xiao": _xiao, "trrs-breakout": _trrs_breakout, "smartcool-jack": _smartcool_jack}
 
 
 class FootprintError(Exception):
@@ -123,7 +155,12 @@ class Library:
                 raise FootprintError(
                     f"{kicad_id} in the cache cannot be read ({e}). Delete {path} to download it again."
                 ) from e
-        fp = replace(fp, aliases=dict(entry.aliases), height=entry.height)
+        fp = replace(
+            fp,
+            aliases=dict(entry.aliases) or fp.aliases,
+            height=entry.height if entry.height is not None else fp.height,
+            holes=entry.holes or fp.holes,
+        )
         self._seen[name] = fp
         return fp
 

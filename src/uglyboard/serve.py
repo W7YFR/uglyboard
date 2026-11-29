@@ -372,10 +372,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.OK, data, kind)
 
     def _index(self):
-        """Send the browser to the schematics page, or list the pages the build made."""
+        """Send the browser to the schematics page when it is the only page, or list the pages the build made."""
         out = self.state.out
         page = out / "schematics.html"
-        if page.is_file() and out.is_relative_to(self.state.root):
+        if page.is_file() and not (out / "layout.html").is_file() and out.is_relative_to(self.state.root):
             self.send_response(HTTPStatus.FOUND)
             self.send_header("Location", "/" + page.relative_to(self.state.root).as_posix())
             self.send_header("Content-Length", "0")
