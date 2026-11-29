@@ -237,6 +237,44 @@ page, and never the work still to do.
 wire. It writes both views to `out/layout.html`, which the schematics page links to. Below the views, the page lists
 the problems, then the connections still to wire, by net. `out/layout-report.json` holds both lists.
 
+### Board colors
+
+The board views come in four themes:
+
+| Theme | Board |
+|---|---|
+| `green-silver` | A green board with silver pads. The default. |
+| `green-gold` | A green board with gold pads. |
+| `cream-copper` | A cream board with copper pads. |
+| `flat` | A plain drawing. It is light in light mode and dark in dark mode. |
+
+`green-silver`, `green-gold` and `cream-copper` look like a real board, so they stay the same in dark mode. Only the
+page around the board changes. Pick a theme, and change single colors, in the project's `pyproject.toml`:
+
+```toml
+[tool.uglyboard]
+theme = "green-gold"
+
+[tool.uglyboard.colors]
+rat = "#ff8800"
+```
+
+A color is `"#rrggbb"`. A changed color applies in light and dark mode. The color names are `board`, `board_edge`,
+`pad`, `pad_edge`, `hole`, `body`, `body_edge`, `body_outline`, `ghost` (a part on the other side), `lead` (a part
+pin), `lead_outline`, `wire`, `wire_outline`, `blob`, `blob_edge`, `rat` (a connection still to wire),
+`rat_outline`, `label` (the hole names on the edge), `chip`, `chip_text`, `offb` and `offb_text` (the label of a
+part off the board). A name or a value that is not one of these is a problem in `uglyboard check` and
+`uglyboard build`.
+
+Text needs a contrast ratio of 4.5:1 or more against what it sits on, and a line needs 3:1. The built-in themes
+pass every pair. When the project's colors fail a pair, `uglyboard build` says which and still finishes, and
+`layout.html` lists the pair at the top.
+
+On `layout.html`, the **Board colors** picker switches the theme at once. The browser remembers the choice, and the
+page writes no files. **Custom** shows a color picker for each color, starting from the theme on show, with each
+pair's contrast ratio as you change it. **Copy settings** copies the `pyproject.toml` lines for those colors.
+**Reset** starts again from the theme Custom started from.
+
 ### Boards
 
 | Preset | Board | Holes |

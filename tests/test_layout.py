@@ -427,39 +427,14 @@ def test_names_sit_on_opaque_chips_drawn_last(layout_library):
     assert top.rindex('class="tr ') < top.index('<rect class="chip"')  # every wire is under every name
 
 
-def contrast_ratio(a: str, b: str) -> float:
-    """The WCAG 2 contrast ratio of two #rrggbb colors."""
+def test_the_page_around_the_board_meets_its_contrast_ratio():
+    """Text on layout.html around the views needs 4.5:1, in light and dark mode. The board's own colors are measured
+    in test_themes.py."""
+    from test_themes import contrast_ratio
 
-    def luminance(hex_color: str) -> float:
-        r, g, b = (int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5))
-        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
-        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
-
-    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
-
-
-def test_every_color_pair_meets_its_contrast_ratio():
-    """Text needs 4.5:1 against what it sits on. A line needs 3:1: its color or its outline against what is under
-    it, and its color against its own outline. Both themes of the page around the board too."""
-    c = render.COLORS
-    low = []
-    for fg, under, kind, outline in render.CONTRAST:
-        name = f"{fg} on {under}"
-        if kind == "text":
-            if contrast_ratio(c[fg], c[under]) < 4.5:
-                low.append(f"{name}: {contrast_ratio(c[fg], c[under]):.2f}")
-            continue
-        best = max(contrast_ratio(c[fg], c[under]), contrast_ratio(c[outline], c[under]) if outline else 0)
-        if best < 3:
-            low.append(f"{name}: {best:.2f}")
-        if outline and contrast_ratio(c[fg], c[outline]) < 3:
-            low.append(f"{fg} on its outline {outline}: {contrast_ratio(c[fg], c[outline]):.2f}")
-    for fg, under, kind, name in render.PAGE_CONTRAST:
-        if contrast_ratio(fg, under) < (4.5 if kind == "text" else 3):
-            low.append(f"page {name}: {contrast_ratio(fg, under):.2f}")
+    low = [f"{name}: {contrast_ratio(fg, under):.2f}" for fg, under, _, name in render.PAGE_CONTRAST
+           if contrast_ratio(fg, under) < 4.5]  # fmt: skip
     assert low == []
-    assert len(render.CONTRAST) > 25
 
 
 def test_the_outlines_are_real_strokes_under_the_lines(layout_library):

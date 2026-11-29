@@ -40,6 +40,23 @@ Each item has:
   covers parts under the stacked board.
 - **Done when:** moving the Vail XIAO buttons to board B gives a header, its pin list and both board views.
 
+## Wire colors by net and by wire
+
+- **What:** Wires on the screen match the wire stock on the bench. All grounds can be black and all 5V red, and one
+  wire can have its own color.
+- **How:**
+  - A color per net in the project, such as GND black and 5V red. Every wire on that net takes it.
+  - An optional `color` key on a trace in `layout.json`, which wins over the net's color. It is a new key, so
+    layouts written before it still load.
+  - Colors by everyday name (black, red, yellow, white and the other common wire colors) or `#rrggbb`.
+  - Each colored wire gets a light or dark outline, picked for contrast with the board. `check` warns when a wire
+    color is still hard to see on the project's theme.
+  - Wire types still differ by width and dash. Connections still to wire keep the theme's color, so they never
+    look like a wire that is in place.
+  - The wire list uses the same color names.
+- **Done when:** the Vail XIAO layout draws GND black and 5V red, one wire with its own color wins over its net,
+  and a wire color that is hard to see on the board gets a warning.
+
 ## Wire list and build checklist
 
 - **What:** `uglyboard wires`, and a page, list every connection with its wire, length, gauge and strip length.

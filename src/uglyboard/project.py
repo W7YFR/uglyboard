@@ -1,7 +1,8 @@
 """A project folder, and the `build` and `check` commands that run on it.
 
 A project holds `netlist.toml`, an optional `schematic.py`, and an optional `pyproject.toml`. Generated files go
-to `out/`, or to the folder `[tool.uglyboard] out` names in `pyproject.toml`.
+to `out/`, or to the folder `[tool.uglyboard] out` names in `pyproject.toml`. `[tool.uglyboard]` also picks the
+board's colors: `theme`, and `[tool.uglyboard.colors]` for single colors.
 """
 
 from __future__ import annotations
@@ -9,11 +10,11 @@ from __future__ import annotations
 import importlib.util
 import sys
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from uglyboard import check as checks
-from uglyboard import layout, render
+from uglyboard import layout, render, themes
 from uglyboard.footprints import Library
 from uglyboard.netlist import Netlist, Problem, load
 from uglyboard.schematic import Page, draw, netlist_md, page_html, schematics_md
@@ -27,19 +28,26 @@ SVG_DIR = "schematics"
 class Project:
     root: Path
     out: Path
+    config: dict = field(default_factory=dict)  # [tool.uglyboard] in pyproject.toml
 
     @classmethod
     def at(cls, folder: str | Path) -> Project:
         root = Path(folder).resolve()
-        out = "out"
+        config: dict = {}
         pyproject = root / "pyproject.toml"
         if pyproject.exists():
             try:
-                cfg = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-                out = cfg.get("tool", {}).get("uglyboard", {}).get("out", out)
+                config = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {}).get("uglyboard", {})
             except tomllib.TOMLDecodeError:
                 pass
-        return cls(root, (root / out).resolve())
+        if not isinstance(config, dict):
+            config = {}
+        return cls(root, (root / config.get("out", "out")).resolve(), config)
+
+    def theme(self) -> tuple[themes.Theme, list[Problem]]:
+        """The board's colors from pyproject.toml, and a problem for each bad setting."""
+        theme, messages = themes.read(self.config)
+        return theme, [Problem("pyproject.toml", "tool.uglyboard", m) for m in messages]
 
     def netlist(self) -> tuple[Netlist | None, list[Problem]]:
         return load(self.root / NETLIST, NETLIST)
@@ -90,6 +98,8 @@ def build(project: Project, library: Library | None = None) -> tuple[list[Path],
     if nl is None or problems:
         return [], problems
     page, problems = project.page()
+    theme, theme_problems = project.theme()
+    problems += theme_problems
     if problems:
         return [], problems
 
@@ -109,11 +119,11 @@ def build(project: Project, library: Library | None = None) -> tuple[list[Path],
         lay, report = project.layout(nl, checks.Pins(nl, library or Library()))
         if lay is None:
             return [], report.problems
-        files[project.out / "layout-top.svg"] = render.svg(lay, report, "top")
-        files[project.out / "layout-bottom.svg"] = render.svg(lay, report, "bottom")
+        files[project.out / "layout-top.svg"] = render.svg(lay, report, "top", theme)
+        files[project.out / "layout-bottom.svg"] = render.svg(lay, report, "bottom", theme)
         files[project.out / "layout-report.json"] = report.as_json(lay)
         title = f"{nl.title} · layout" if nl.title else "Layout"
-        files[project.out / "layout.html"] = render.page(lay, report, title, page is not None)
+        files[project.out / "layout.html"] = render.page(lay, report, title, page is not None, theme)
 
     project.out.mkdir(parents=True, exist_ok=True)
     for name in LAYOUT_FILES:
@@ -146,6 +156,7 @@ def check_all(project: Project, library: Library | None = None) -> tuple[list[Pr
     problems += checks.check_netlist(nl, pins)
     page, page_problems = project.page()
     problems += page_problems
+    problems += project.theme()[1]
     if page is not None:
         sheets = []
         for spec in page.sheets:
