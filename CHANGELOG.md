@@ -7,6 +7,10 @@ release carries them.
 
 ## Unreleased
 
+### Fixed
+
+- The problems banner in `uglyboard serve` no longer covers the top of the page. **Hide** tucks it into a button in the corner until the problems change.
+
 ## v0.3.1 — 2026-11-29
 
 ### Fixed

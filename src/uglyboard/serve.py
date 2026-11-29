@@ -49,17 +49,61 @@ RELOAD_JS = r"""// Added by uglyboard serve. Reloads this page when the project 
     var y = sessionStorage.getItem(key);
     if (y !== null) { sessionStorage.removeItem(key); window.scrollTo(0, Number(y)); }
   } catch (e) {}
-  var banner = null;
-  function show(lines) {
-    if (!banner) {
-      banner = document.createElement("div");
-      banner.setAttribute("role", "alert");
-      banner.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;max-height:40vh;overflow:auto;" +
-        "margin:0;padding:10px 16px;font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;" +
-        "background:#fbe6ee;color:#7a0f39;border-bottom:2px solid #c2185b";
-      document.body.appendChild(banner);
+  // The banner sits at the top of the page, in the flow, so it pushes the page down rather than covering it.
+  // "Hide" tucks it into a small button in the corner. The same problems stay hidden across reloads.
+  var hiddenKey = "uglyboard-hidden:" + location.pathname;
+  var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  var ink = dark ? "#f6c3d6" : "#7a0f39", paper = dark ? "#3a1c28" : "#fbe6ee", edge = dark ? "#f06a9b" : "#c2185b";
+  var banner = null, corner = null, current = null;
+  function button(label, onClick) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.style.cssText = "font:600 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:4px;cursor:pointer;" +
+      "border:1px solid " + edge + ";background:" + paper + ";color:" + ink;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+  function remove() {
+    if (banner) { banner.remove(); banner = null; }
+    if (corner) { corner.remove(); corner = null; }
+  }
+  function hide() {
+    try { sessionStorage.setItem(hiddenKey, current.text); } catch (e) {}
+    draw(true);
+  }
+  function unhide() {
+    try { sessionStorage.removeItem(hiddenKey); } catch (e) {}
+    draw(false);
+  }
+  function draw(hidden) {
+    remove();
+    if (hidden) {
+      corner = button("Show the problems (" + current.count + ")", unhide);
+      corner.style.position = "fixed";
+      corner.style.right = "12px";
+      corner.style.bottom = "12px";
+      corner.style.zIndex = "99999";
+      document.body.appendChild(corner);
+      return;
     }
-    banner.textContent = lines.join("\n");
+    banner = document.createElement("div");
+    banner.setAttribute("role", "alert");
+    banner.style.cssText = "display:flex;gap:12px;align-items:flex-start;margin:0;padding:10px 16px;" +
+      "background:" + paper + ";color:" + ink + ";border-bottom:2px solid " + edge;
+    var text = document.createElement("pre");
+    text.style.cssText = "flex:1;margin:0;max-height:40vh;overflow:auto;font:13px/1.45 ui-monospace,Menlo,monospace;" +
+      "white-space:pre-wrap";
+    text.textContent = current.text;
+    banner.appendChild(text);
+    banner.appendChild(button("Hide", hide));
+    document.body.insertBefore(banner, document.body.firstChild);
+  }
+  function show(lines, count) {
+    current = { text: lines.join("\n"), count: count };
+    var hidden = false;
+    try { hidden = sessionStorage.getItem(hiddenKey) === current.text; } catch (e) {}
+    draw(hidden);
   }
   var events = new EventSource("/__uglyboard/events");
   events.addEventListener("built", function () {
@@ -71,7 +115,7 @@ RELOAD_JS = r"""// Added by uglyboard serve. Reloads this page when the project 
     var first = p.kind === "check"
       ? "uglyboard check found problems. The page shows the build anyway."
       : "uglyboard could not rebuild. This page shows the last good build.";
-    show([first, ""].concat(p.lines));
+    show([first, ""].concat(p.lines), p.lines.length);
   });
 })();
 """
