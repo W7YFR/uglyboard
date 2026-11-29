@@ -78,7 +78,11 @@ use, as by another project's server, it takes the next free port, up to 8864, an
 
 When you or an agent save a project file, the server builds again, and each open page reloads within about a
 second. A page keeps its place on the page when it reloads. When the build finds a problem, each open page shows the
-problem at the top and keeps the last good build.
+problem at the top and keeps the last good build. After each good build the server also runs `uglyboard check`, and
+each page shows the problems that check finds over the new build. The server prints every problem too.
+
+The server downloads footprints when it starts. A footprint first used after that is reported as not in the cache:
+run `uglyboard check` once, or restart the server, to download it.
 
 - The server listens on `127.0.0.1` only. No other machine can reach it.
 - It answers only to `127.0.0.1` and `localhost`, so a web page cannot reach it through a name that points at your

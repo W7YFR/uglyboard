@@ -7,6 +7,12 @@ release carries them.
 
 ## Unreleased
 
+## v0.3.1 — 2026-11-29
+
+### Fixed
+
+- `uglyboard serve` now shows the problems that `uglyboard check` finds, such as a pin the part does not have, at the top of each page and in the terminal. Before, it showed only a build that failed.
+
 ## v0.3.0 — 2026-11-29
 
 ### Added
