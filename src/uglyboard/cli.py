@@ -82,6 +82,13 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         files = "1 file" if len(written) == 1 else f"{len(written)} files"
         print(f"Wrote {files} to {_shown(project.out)}.")
+        low = project.theme()[0].low() if project.out / "layout.html" in written else []
+        if low:
+            # A warning, not a problem: the build is done.
+            places = "1 place" if len(low) == 1 else f"{len(low)} places"
+            print(f"The board colors from pyproject.toml are hard to read in {places}:")
+            for line in low:
+                print(f"  {line}")
         return 0
 
     problems, report = check_all(project, Library(offline=args.offline))

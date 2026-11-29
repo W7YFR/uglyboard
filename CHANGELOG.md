@@ -7,6 +7,14 @@ release carries them.
 
 ## Unreleased
 
+### Added
+
+- Four board themes: `green-silver` (the default), `green-gold`, `cream-copper` and `flat`. `flat` follows the system's light or dark mode. Set one with `theme` under `[tool.uglyboard]` in `pyproject.toml`, and change single colors under `[tool.uglyboard.colors]`.
+- `uglyboard check` and `uglyboard build` report a theme or a color name that does not exist, and a color that is not `#rrggbb`.
+- `uglyboard build` and `layout.html` name each pair of the project's colors that is hard to read, with its contrast ratio. The build still finishes.
+- `layout.html` has a **Board colors** picker that switches the theme at once. The browser remembers the choice.
+- **Custom** on the picker shows one color picker per color, with each pair's contrast ratio as you change it. **Copy settings** copies the lines for `pyproject.toml`, and **Reset** goes back to the theme Custom started from.
+
 ## v0.4.0 — 2026-11-29
 
 ### Added
