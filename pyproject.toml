@@ -1,0 +1,36 @@
+[project]
+name = "uglyboard"
+version = "0.1.0"
+description = "Plan hand-wired perfboard builds from a netlist: schematics, layout, routing and a wire list."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "W7YFR" }]
+requires-python = ">=3.12"
+# The runtime is the Python standard library only. Keep this list empty.
+dependencies = []
+
+[project.scripts]
+uglyboard = "uglyboard.cli:main"
+
+[project.urls]
+Repository = "https://github.com/W7YFR/uglyboard"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.14"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The release scripts are plain files, not a package. Their tests import them.
+pythonpath = ["scripts"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]

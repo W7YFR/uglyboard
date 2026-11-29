@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # The actions CI uses. Every one is first-party and referenced by tag; see
+  # the top of .github/workflows/ci.yml.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # The uv that CI installs, pinned in .github/requirements-ci.txt.
+  - package-ecosystem: pip
+    directory: /.github
+    schedule:
+      interval: weekly
+
+  # uv.lock: the build backend and the dev tools (pytest, ruff). The tool
+  # itself has no runtime dependencies.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly

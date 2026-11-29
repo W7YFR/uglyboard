@@ -1,0 +1,118 @@
+# Test every pull request and every push to main.
+#
+# There is no deploy. A release is a git tag that `make release` pushes from a
+# person's machine, and projects install the tool from that tag.
+#
+# Nothing here can write to the repository. There is no token beyond the
+# read-only default, no deploy key, no secret of any kind — which is the point:
+# the version bump that would otherwise need write access is made by a person
+# on a branch (`make bump`), and the `version` job below only checks that it is
+# there. A pull request that runs hostile code in CI — and on `pull_request` it
+# may, that is what the trigger means — finds an empty cupboard.
+#
+# Actions are referenced by tag, and every one of them is first-party
+# `actions/*`. That is the condition, not an accident: a tag is a movable ref,
+# so using one means trusting whoever can move it, and for GitHub's own actions
+# that bar is high enough — while the alternative, pinning commit SHAs, freezes
+# security fixes out until somebody remembers to look. Adding a THIRD-PARTY
+# action changes that calculation completely and it should be pinned to a SHA,
+# because the attacks that happen in the wild are tags moved on small
+# repositories with one maintainer. That is why uv comes from `pip install`
+# below rather than from its setup action.
+#
+# The trigger is `pull_request`, never `pull_request_target`. That one word is
+# the difference: `pull_request_target` runs with secrets and write access in
+# the base repository's context, and combined with checking out the incoming
+# code it is how the credential-harvesting attacks on Actions actually work.
+# There is nothing here to harvest, and it stays that way by not using it.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One group per branch, with cancel-in-progress on: pushing a fixup supersedes
+# your own stale run and nobody else's. A shared group would let a third pull
+# request cancel a second one whose tests had not run yet, and "cancelled"
+# is not a state anybody reads as "untested".
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Is the version bump in this branch? Required alongside `test`, and first
+  # because it is the cheap one — nothing installed, just Python reading two
+  # files. Forgetting `make bump` comes back in seconds rather than after the
+  # full suite.
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # Deep, because the check reads pyproject.toml as of the base commit and
+      # a depth-1 clone does not contain it.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # The script is plain Python with no dependencies. This is here so it
+      # runs on the Python the project declares rather than whatever the
+      # runner image happens to ship. Read from pyproject.toml rather than
+      # written here: `requires-python` says which runtime this project is,
+      # and a number in a workflow is a second answer to that question that
+      # nobody updates at the same time as the first.
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: pyproject.toml
+
+      # The branch name is the signal rather than the commit, since GitHub
+      # checks out a throwaway merge commit here whose subject says nothing
+      # about anybody's intent.
+      - name: Check the version bump and its changelog entry
+        id: version
+        run: python scripts/version.py --check --branch "$HEAD_REF" --base "$BASE_SHA"
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+
+      - name: Say what it will release
+        run: |
+          if [ "$LEVEL" = none ]; then
+            echo "Merging this changes no build input, so it releases nothing." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Merging this releases **v$VERSION** ($LEVEL bump from $PREVIOUS)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          LEVEL: ${{ steps.version.outputs.level }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+
+  # The gate. Required in the ruleset on main, along with `version`.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: pyproject.toml
+
+      # From PyPI at a pinned version, rather than from uv's own setup action,
+      # which is third-party. The pin is in a file so Dependabot updates it.
+      - run: pip install -r .github/requirements-ci.txt
+
+      # `--locked` rather than a plain sync: the lockfile is the input, and a
+      # run that quietly resolved a different set than the one tested is not
+      # the run anyone asked for. It fails when uv.lock and pyproject.toml
+      # disagree.
+      - run: uv sync --locked
+
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pytest
+
+      # The example project goes through the tool itself once it exists:
+      #   uv run uglyboard check examples/vail-xiao
+      # It lands with the example, in the netlist phase of ROADMAP.md.

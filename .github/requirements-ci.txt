@@ -1,0 +1,2 @@
+# The uv that CI installs from PyPI. Dependabot updates this pin.
+uv==0.13.10

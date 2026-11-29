@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# uv. The virtual environment is rebuilt by `uv sync`; uv.lock is committed.
+.venv/
+
+# Build output: wheels and sdists from `uv build`.
+build/
+dist/
+
+# What `uglyboard build` writes when a project does not name another folder.
+# Generated, and rebuilt on every run.
+out/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editor / OS cruft
+.DS_Store
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+
+# Claude Code. Only the skills named here are shared; everything else in
+# .claude/ is personal.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/changelog-check/
+!.claude/skills/finalize/
+CLAUDE.local.md
