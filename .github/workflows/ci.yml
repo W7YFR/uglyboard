@@ -64,7 +64,7 @@ jobs:
       # written here: `requires-python` says which runtime this project is,
       # and a number in a workflow is a second answer to that question that
       # nobody updates at the same time as the first.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version-file: pyproject.toml
 
@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version-file: pyproject.toml
 
