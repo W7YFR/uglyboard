@@ -387,6 +387,14 @@ def test_the_banner_names_what_found_the_problems(server):
     assert "uglyboard could not rebuild. This page shows the last good build." in body
 
 
+def test_the_banner_pushes_the_page_down_and_can_be_hidden(server):
+    _, _, body = request(server, "GET", "/__uglyboard/reload.js")
+    assert "insertBefore(banner, document.body.firstChild)" in body  # in the flow, at the top
+    assert "top:0" not in body  # not pinned over the page
+    assert 'button("Hide", hide)' in body
+    assert "Show the problems (" in body
+
+
 def test_a_footprint_missing_from_the_cache_says_how_to_get_it(server, project):
     netlist = project / "netlist.toml"
     netlist.write_text(netlist.read_text().replace('footprint = "buzzer-12mm"', 'footprint = "header-1x2"'))
