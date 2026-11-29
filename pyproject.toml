@@ -1,6 +1,6 @@
 [project]
 name = "uglyboard"
-version = "0.4.0"
+version = "0.5.0"
 description = "Plan hand-wired perfboard builds from a netlist: schematics, layout, routing and a wire list."
 readme = "README.md"
 license = "MIT"

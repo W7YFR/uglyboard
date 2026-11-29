@@ -7,6 +7,8 @@ release carries them.
 
 ## Unreleased
 
+## v0.5.0 — 2026-11-29
+
 ### Added
 
 - Four board themes: `green-silver` (the default), `green-gold`, `cream-copper` and `flat`. `flat` follows the system's light or dark mode. Set one with `theme` under `[tool.uglyboard]` in `pyproject.toml`, and change single colors under `[tool.uglyboard.colors]`.
