@@ -54,7 +54,7 @@ jobs:
     steps:
       # Deep, because the check reads pyproject.toml as of the base commit and
       # a depth-1 clone does not contain it.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -64,7 +64,7 @@ jobs:
       # written here: `requires-python` says which runtime this project is,
       # and a number in a workflow is a second answer to that question that
       # nobody updates at the same time as the first.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version-file: pyproject.toml
 
@@ -94,8 +94,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version-file: pyproject.toml
 

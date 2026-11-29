@@ -7,6 +7,10 @@ release carries them.
 
 ## Unreleased
 
+### Development
+
+- CI uses `actions/checkout` v7 and `actions/setup-python` v7.
+
 ## v0.1.0 — 2026-11-28
 
 ### Development
