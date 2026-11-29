@@ -7,6 +7,8 @@ release carries them.
 
 ## Unreleased
 
+## v0.2.0 — 2026-11-29
+
 ### Added
 
 - `netlist.toml` holds a project's parts, nets, value codes and notes.
