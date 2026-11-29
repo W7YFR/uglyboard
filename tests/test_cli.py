@@ -28,10 +28,32 @@ def test_no_command_prints_help(capsys):
     assert "usage: uglyboard" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("name", sorted(cli.COMMANDS))
-def test_stub_commands_fail_and_say_so(name, capsys):
-    assert cli.main([name]) == 1
-    assert capsys.readouterr().err.strip() == f"uglyboard {name} is not built yet."
+def test_serve_is_not_built_yet(capsys):
+    assert cli.main(["serve"]) == 1
+    assert capsys.readouterr().err.strip() == "uglyboard serve is not built yet."
+
+
+def test_a_project_that_is_not_a_folder(tmp_path, capsys):
+    assert cli.main(["build", str(tmp_path / "nope")]) == 1
+    assert "is not a folder" in capsys.readouterr().err
+
+
+def test_check_reports_problems_and_fails(tmp_path, capsys):
+    (tmp_path / "netlist.toml").write_text('[[nets]]\nname = "A"\npins = ["U1.D0"]\n')
+    assert cli.main(["check", "--offline", str(tmp_path)]) == 1
+    out = capsys.readouterr()
+    assert out.out.splitlines() == [
+        "netlist.toml:1: net A: U1.D0 names part U1, which is not in the netlist.",
+        "netlist.toml:1: net A: The net has one pin, so it connects nothing.",
+    ]
+    assert out.err.strip() == "Found 2 problems."
+
+
+def test_build_writes_the_netlist_page(tmp_path, capsys):
+    (tmp_path / "netlist.toml").write_text('title = "T"\n')
+    assert cli.main(["build", str(tmp_path)]) == 0
+    assert (tmp_path / "out" / "netlist.md").read_text().startswith("# T\n")
+    assert "Wrote 1 file to" in capsys.readouterr().out
 
 
 def test_console_script_runs():

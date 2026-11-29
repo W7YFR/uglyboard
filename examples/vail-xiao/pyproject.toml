@@ -1,0 +1,12 @@
+# A project pins the version of uglyboard it is drawn with. This example lives in the uglyboard repo and is
+# built with the uglyboard next to it (`uv run uglyboard build examples/vail-xiao`), so it has no dependency.
+# A project of its own adds one, as:
+#   dependencies = ["uglyboard @ git+https://github.com/W7YFR/uglyboard@v0.2.0"]
+[project]
+name = "vail-xiao"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uglyboard]
+out = "out"
