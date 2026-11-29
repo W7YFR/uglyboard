@@ -67,7 +67,11 @@ RELOAD_JS = r"""// Added by uglyboard serve. Reloads this page when the project 
     location.reload();
   });
   events.addEventListener("problems", function (e) {
-    show(["uglyboard could not rebuild. This page shows the last good build.", ""].concat(JSON.parse(e.data)));
+    var p = JSON.parse(e.data);
+    var first = p.kind === "check"
+      ? "uglyboard check found problems. The page shows the build anyway."
+      : "uglyboard could not rebuild. This page shows the last good build.";
+    show([first, ""].concat(p.lines));
   });
 })();
 """
@@ -136,22 +140,38 @@ def snapshot(root: Path, out: Path) -> dict[str, tuple[int, int]]:
     return seen
 
 
-def run_build(root: Path) -> tuple[bool, list[str]]:
-    """Run `uglyboard build` on the project in its own process. Returns (ok, problem lines)."""
+def run_tool(root: Path, command: str, *options: str) -> tuple[bool, list[str]]:
+    """Run `uglyboard <command>` on the project in its own process. Returns (ok, problem lines)."""
     try:
         done = subprocess.run(
-            [sys.executable, "-m", "uglyboard.cli", "build", str(root)],
+            [sys.executable, "-m", "uglyboard.cli", command, *options, str(root)],
             capture_output=True,
             text=True,
             timeout=BUILD_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
-        return False, [f"The build took longer than {BUILD_TIMEOUT} seconds and was stopped."]
+        return False, [f"uglyboard {command} took longer than {BUILD_TIMEOUT} seconds and was stopped."]
     if done.returncode == 0:
         return True, []
     # The problems are on stdout. stderr has the summary, or a crash when stdout is empty.
     lines = [line for line in (done.stdout or done.stderr).splitlines() if line.strip()]
-    return False, lines or [f"The build stopped with exit status {done.returncode}."]
+    return False, lines or [f"uglyboard {command} stopped with exit status {done.returncode}."]
+
+
+def run_build(root: Path) -> tuple[bool, list[str]]:
+    return run_tool(root, "build")
+
+
+def run_check(root: Path, offline: bool = True) -> list[str]:
+    """The problems `uglyboard check` finds. Offline after the first check, which downloads any footprints, so a
+    save never waits on the network."""
+    lines = run_tool(root, "check", *(["--offline"] if offline else []))[1]
+    if offline and any("is not in the cache" in line for line in lines):
+        lines.append(
+            "uglyboard serve downloads footprints only when it starts. Run uglyboard check once, or restart "
+            "uglyboard serve, to download the new ones."
+        )
+    return lines
 
 
 @dataclass
@@ -183,18 +203,36 @@ class State:
     hub: Hub
     log: object = None
     problems: list[str] = field(default_factory=list)
+    kind: str = "build"  # what found the problems: "build" or "check"
+
+    def problems_event(self) -> dict:
+        return {"kind": self.kind, "lines": self.problems}
+
+    def build_and_check(self, offline: bool) -> bool:
+        """Build, then check when the build worked. Keeps the problems for the pages. Returns whether it built."""
+        ok, problems = run_build(self.root)
+        self.kind, self.problems = "build", problems
+        if ok:
+            self.kind, self.problems = "check", run_check(self.root, offline)
+        return ok
+
+    def log_problems(self, first: str) -> None:
+        self.log(first)
+        for line in self.problems:
+            self.log(f"  {line}")
 
     def rebuild(self, changed: list[str]) -> None:
-        ok, problems = run_build(self.root)
-        self.problems = problems
-        if ok:
-            self.log(f"Rebuilt after a change to {', '.join(changed)}.")
+        files = ", ".join(changed)
+        if self.build_and_check(offline=True):
+            if self.problems:
+                self.log_problems(f"Rebuilt after a change to {files}. uglyboard check found problems:")
+            else:
+                self.log(f"Rebuilt after a change to {files}.")
+            # Each page reloads. On reload it asks for the problems again, and shows any the check found.
             self.hub.publish("built", {"changed": changed})
         else:
-            self.log(f"Could not rebuild after a change to {', '.join(changed)}:")
-            for line in problems:
-                self.log(f"  {line}")
-            self.hub.publish("problems", problems)
+            self.log_problems(f"Could not rebuild after a change to {files}:")
+            self.hub.publish("problems", self.problems_event())
 
 
 def watch(state: State, stop: threading.Event, poll: float = POLL) -> None:
@@ -323,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.wfile.write(b"retry: 1000\n\n")
             if self.state.problems:
-                self.wfile.write(f"event: problems\ndata: {json.dumps(self.state.problems)}\n\n".encode())
+                self.wfile.write(f"event: problems\ndata: {json.dumps(self.state.problems_event())}\n\n".encode())
             self.wfile.flush()
             with hub.cond:
                 seen = hub.seq
@@ -402,12 +440,11 @@ class Server:
 
     def start(self, build_first: bool = True) -> None:
         if build_first:
-            ok, problems = run_build(self.state.root)
-            self.state.problems = problems
+            ok = self.state.build_and_check(offline=False)
             if not ok:
-                self.state.log("The first build found problems:")
-                for line in problems:
-                    self.state.log(f"  {line}")
+                self.state.log_problems("The first build found problems:")
+            elif self.state.problems:
+                self.state.log_problems("uglyboard check found problems:")
         for target in (lambda: self.http.serve_forever(0.1), lambda: watch(self.state, self.stop, self.poll)):
             t = threading.Thread(target=target, daemon=True)
             t.start()

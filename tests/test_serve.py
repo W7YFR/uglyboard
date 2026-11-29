@@ -6,7 +6,7 @@ import threading
 import time
 
 import pytest
-from conftest import EXAMPLE
+from conftest import EXAMPLE, EXAMPLE_PADS, fill_cache
 
 from uglyboard import cli
 from uglyboard.serve import SCRIPT_TAG, PortsInUse, Server, inject, open_server, resolve_inside, writable_target
@@ -21,7 +21,10 @@ def project(tmp_path):
 
 
 @pytest.fixture
-def server(project):
+def server(project, tmp_path, monkeypatch):
+    # The check after each build runs in its own process. It reads stand-in footprints, never the network.
+    fill_cache(tmp_path / "cache", EXAMPLE_PADS)
+    monkeypatch.setenv("UGLYBOARD_CACHE", str(tmp_path / "cache"))
     logs: list[str] = []
     s = Server(project, project / "out", port=0, log=logs.append, poll=0.05)
     s.start()
@@ -236,7 +239,7 @@ def events(server):
 
     def next_event():
         name = data = None
-        while True:
+        while True:  # a socket timeout means no event came
             line = stream.readline().decode().rstrip("\n")
             if line.startswith("event: "):
                 name = line[7:]
@@ -268,8 +271,8 @@ def test_a_broken_edit_shows_the_problems(server, project):
         time.sleep(0.2)
         (project / "netlist.toml").write_text("[[parts]\n")
         name, problems = next_event()
-        assert name == "problems"
-        assert problems[0].startswith("netlist.toml:1: The file is not valid TOML")
+        assert name == "problems" and problems["kind"] == "build"
+        assert problems["lines"][0].startswith("netlist.toml:1: The file is not valid TOML")
         assert any("Could not rebuild" in line for line in server.logs)
     finally:
         sock.close()
@@ -345,3 +348,51 @@ def test_a_server_that_never_started_closes(project):
     done = threading.Event()
     threading.Thread(target=lambda: (server.close(), done.set()), daemon=True).start()
     assert done.wait(2)
+
+
+def test_check_problems_show_after_a_good_build_and_clear(server, project):
+    netlist = project / "netlist.toml"
+    good = netlist.read_text()
+    sock, next_event = events(server)
+    try:
+        time.sleep(0.2)
+        netlist.write_text(good.replace('pins = ["J1.tip", "U1.D1"]', 'pins = ["J1.tip", "U1.D11"]'))
+        assert next_event()[0] == "built"  # it builds, so each page reloads
+    finally:
+        sock.close()
+    # The reloaded page asks again, and gets the check's problems.
+    sock, next_event = events(server)
+    try:
+        name, problems = next_event()
+        assert name == "problems" and problems["kind"] == "check"
+        assert any("U1.D11 names pin D11, which part U1 does not have." in line for line in problems["lines"])
+        assert any("uglyboard check found problems" in line for line in server.logs)
+        netlist.write_text(good)
+        assert next_event()[0] == "built"
+    finally:
+        sock.close()
+    assert server.state.problems == []
+    sock, next_event = events(server)
+    sock.settimeout(0.5)
+    try:
+        with pytest.raises(TimeoutError):
+            next_event()  # a clean save leaves nothing to show
+    finally:
+        sock.close()
+
+
+def test_the_banner_names_what_found_the_problems(server):
+    _, _, body = request(server, "GET", "/__uglyboard/reload.js")
+    assert "uglyboard check found problems. The page shows the build anyway." in body
+    assert "uglyboard could not rebuild. This page shows the last good build." in body
+
+
+def test_a_footprint_missing_from_the_cache_says_how_to_get_it(server, project):
+    netlist = project / "netlist.toml"
+    netlist.write_text(netlist.read_text().replace('footprint = "buzzer-12mm"', 'footprint = "header-1x2"'))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not server.state.problems:
+        time.sleep(0.05)
+    assert server.state.kind == "check"
+    assert any("is not in the cache" in line for line in server.state.problems)
+    assert "Run uglyboard check once, or restart uglyboard serve" in server.state.problems[-1]
