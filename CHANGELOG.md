@@ -7,6 +7,8 @@ release carries them.
 
 ## Unreleased
 
+## v0.4.0 — 2026-11-29
+
 ### Added
 
 - `layout.json` says which board each part sits on, where, on which side, and which wires, bridges and blobs join the holes.
