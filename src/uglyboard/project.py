@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from uglyboard import check as checks
+from uglyboard import layout, render
 from uglyboard.footprints import Library
 from uglyboard.netlist import Netlist, Problem, load
 from uglyboard.schematic import Page, draw, netlist_md, page_html, schematics_md
@@ -67,9 +68,24 @@ class Project:
             return None, [Problem(SCHEMATIC, "", "schematic.py has no PAGE. End it with PAGE = Page(...).")]
         return page, []
 
+    def layout(self, nl: Netlist, pins: checks.Pins) -> tuple[layout.Layout | None, layout.Report]:
+        """The placed layout and its report. None in place of the layout when layout.json cannot be read."""
+        lay, problems = layout.load(self.root / layout.FILE, nl, pins)
+        if lay is None:
+            return None, layout.Report(problems=problems)
+        report = layout.check_layout(lay, nl)
+        report.problems[:0] = problems
+        return lay, report
 
-def build(project: Project) -> tuple[list[Path], list[Problem]]:
-    """Write netlist.md, and with a schematic.py, schematics.html, schematics.md and one SVG per sheet."""
+
+LAYOUT_FILES = ("layout.html", "layout-top.svg", "layout-bottom.svg", "layout-report.json")
+
+
+def build(project: Project, library: Library | None = None) -> tuple[list[Path], list[Problem]]:
+    """Write netlist.md, and with a schematic.py, schematics.html, schematics.md and one SVG per sheet. With a
+    layout.json, also the top and bottom views of the boards and out/layout-report.json.
+
+    The layout's own problems, such as a connection not made yet, do not stop the build. They go in the report."""
     nl, problems = project.netlist()
     if nl is None or problems:
         return [], problems
@@ -83,13 +99,27 @@ def build(project: Project) -> tuple[list[Path], list[Problem]]:
         try:
             md, svgs = schematics_md(page, nl, SVG_DIR)
             files[project.out / "schematics.md"] = md
-            files[project.out / "schematics.html"] = page_html(page, nl)
+            files[project.out / "schematics.html"] = page_html(page, nl, (project.root / layout.FILE).exists())
         except Exception as e:  # A sheet's draw function is the project's code.
             return [], [Problem(SCHEMATIC, "", f"A sheet stopped with an error: {type(e).__name__}: {e}")]
         for name, svg in svgs.items():
             files[svg_dir / name] = svg
 
+    if (project.root / layout.FILE).exists():
+        lay, report = project.layout(nl, checks.Pins(nl, library or Library()))
+        if lay is None:
+            return [], report.problems
+        files[project.out / "layout-top.svg"] = render.svg(lay, report, "top")
+        files[project.out / "layout-bottom.svg"] = render.svg(lay, report, "bottom")
+        files[project.out / "layout-report.json"] = report.as_json(lay)
+        title = f"{nl.title} · layout" if nl.title else "Layout"
+        files[project.out / "layout.html"] = render.page(lay, report, title, page is not None)
+
     project.out.mkdir(parents=True, exist_ok=True)
+    for name in LAYOUT_FILES:
+        old = project.out / name
+        if old.exists() and old not in files:
+            old.unlink()  # The layout is gone, so its views go too.
     if svg_dir.is_dir():
         for old in svg_dir.glob("*.svg"):
             if old not in files:
@@ -102,10 +132,16 @@ def build(project: Project) -> tuple[list[Path], list[Problem]]:
 
 
 def check(project: Project, library: Library | None = None) -> list[Problem]:
-    """Every problem in the netlist, then every place the as-built drawing disagrees with it."""
+    """Every problem in the netlist, then every place the as-built drawing disagrees with it, then every problem in
+    the layout. Work still to do in the layout is not a problem: see check_all."""
+    return check_all(project, library)[0]
+
+
+def check_all(project: Project, library: Library | None = None) -> tuple[list[Problem], layout.Report | None]:
+    """The problems, and the layout's report of work still to do (None with no layout.json)."""
     nl, problems = project.netlist()
     if nl is None:
-        return problems
+        return problems, None
     pins = checks.Pins(nl, library or Library())
     problems += checks.check_netlist(nl, pins)
     page, page_problems = project.page()
@@ -120,4 +156,8 @@ def check(project: Project, library: Library | None = None) -> list[Problem]:
                     Problem(SCHEMATIC, f"sheet {spec.id}", f"The sheet stopped with an error: {type(e).__name__}: {e}")
                 )
         problems += checks.check_drawing(nl, pins, sheets, SCHEMATIC)
-    return problems
+    report = None
+    if (project.root / layout.FILE).exists():
+        _, report = project.layout(nl, pins)
+        problems += report.problems
+    return problems, report

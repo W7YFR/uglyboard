@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from uglyboard.footprints import FootprintError, Library, resolve
+from uglyboard.footprints import BUILT_IN, FootprintError, Library, resolve
 from uglyboard.kicad import Footprint
 from uglyboard.netlist import Netlist, Part, Problem, split_pin
 
@@ -57,6 +57,8 @@ class Pins:
         found = resolve(part.footprint) if part.footprint else None
         if found:
             aliases = dict(found[1].aliases)
+            if found[0] is None and part.footprint in BUILT_IN:  # a built-in footprint keeps its own aliases
+                aliases = BUILT_IN[part.footprint]().aliases
             if pin in aliases:
                 return f"{ref}.{aliases[pin]}"
         return f"{ref}.{pin}"

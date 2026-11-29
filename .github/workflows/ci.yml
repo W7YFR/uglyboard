@@ -94,6 +94,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # check and build both read footprints, so every step uses the cached
+      # ones. Set here rather than in a job `env`, which cannot read the
+      # runner context.
+      - run: echo "UGLYBOARD_CACHE=$RUNNER_TEMP/uglyboard-cache" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
@@ -137,6 +141,4 @@ jobs:
           path: ${{ runner.temp }}/uglyboard-cache
           key: kicad-footprints-${{ steps.kicad.outputs.tag }}
       - run: uv run uglyboard check examples/vail-xiao
-        env:
-          UGLYBOARD_CACHE: ${{ runner.temp }}/uglyboard-cache
       - run: uv run uglyboard build examples/vail-xiao

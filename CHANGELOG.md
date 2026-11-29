@@ -7,6 +7,21 @@ release carries them.
 
 ## Unreleased
 
+### Added
+
+- `layout.json` says which board each part sits on, where, on which side, and which wires, bridges and blobs join the holes.
+- Five board presets for 2.54 mm protoboards, from `proto-60x40` to `proto-90x70`, with mounting holes. Any key can be changed per board, and a board can be a one-sided perfboard.
+- Holes have names, as `C12`: a letter per row and a number per column. A board's `labels` can change the scheme. Messages say `hole C12`.
+- `uglyboard check` reports layout problems by hole name: a short, a bare wire over the pad of another net, a hole with two parts in it, parts that overlap, a body over a lead from the other side, and anything on a mounting hole.
+- Connections still to wire and parts not placed are work to do, not problems. `uglyboard check` sums them up in one line and still passes. `--todo` lists them by net, and `--complete` fails while any are left. `uglyboard serve` never shows them in its banner.
+- `uglyboard build` writes `layout.html`: each board from the top and from the bottom, with the hole names along the edges and a dashed line for each connection still to wire. Below the views are the problems, then the connections still to wire, by net. The schematics page links to it.
+- The board views draw a green board with silver pads, the same in light and dark mode. Part names sit on labels, light lines have a dark outline, and every name and line is easy to read against what it sits on.
+- Footprints `trimmer-3386`, and built in, `trrs-breakout` and `smartcool-jack`. On a board, `to92` legs spread to 3 holes and `tactile-6mm` legs to 3 × 2 holes.
+
+### Development
+
+- CI checks and builds the example with the cached footprints in every step.
+
 ## v0.3.2 — 2026-11-29
 
 ### Fixed

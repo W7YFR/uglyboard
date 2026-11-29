@@ -10,8 +10,9 @@ editor. It takes a build from a list of parts and connections to a finished boar
 - **Wire list.** Each connection's wire type, length, gauge and strip length, with a checklist for the build.
 - **Live pages.** The pages in your browser update as you or an agent edit the project files.
 
-**Status:** early. `build`, `check` and `serve` work on the netlist and the schematics. The layout editor,
-the autorouter and the wire list are not built yet. [ROADMAP.md](ROADMAP.md) has the plan.
+**Status:** early. `build`, `check` and `serve` work on the netlist, the schematics and a hand-written
+`layout.json`. The layout editor, the autorouter and the wire list are not built yet. [ROADMAP.md](ROADMAP.md) has
+the plan.
 
 ## Install
 
@@ -33,8 +34,8 @@ uv add "uglyboard @ git+https://github.com/W7YFR/uglyboard@v0.1.0"
 
 | Command | What it does |
 |---|---|
-| `uglyboard build [project]` | Writes `netlist.md`, and from `schematic.py`, `schematics.html`, `schematics.md` and one SVG per sheet. |
-| `uglyboard check [project]` | Prints each problem in the netlist and the drawing on its own line. `--offline` downloads nothing. |
+| `uglyboard build [project]` | Writes `netlist.md`, and from `schematic.py`, `schematics.html`, `schematics.md` and one SVG per sheet. From `layout.json`, `layout.html`: the board from the top and from the bottom. |
+| `uglyboard check [project]` | Prints each problem in the netlist, the drawing and the layout on its own line. `--todo` lists the work still to do in the layout. `--complete` fails while any is left. `--offline` downloads nothing. |
 | `uglyboard serve [project]` | Serves the project's pages at `127.0.0.1`, and rebuilds and reloads them as files change. |
 
 `project` is the project folder. The default is the current folder. Every command gives the same output for the
@@ -183,6 +184,77 @@ PAGE = Page(
 A sheet can show proposed changes in pink. `SheetSpec(..., proposals=[("amp", "Amp drives headphones")])` draws
 the sheet once for each set of proposals, as `draw(on)` with the keys in `on`.
 
+## layout.json
+
+`layout.json` says which board each part sits on, where, and which wires join the holes. uglyboard reads it, and the
+editor (not built yet) will write it.
+
+```json
+{
+  "version": 1,
+  "boards": [{"id": "A", "preset": "proto-70x30"}],
+  "parts": {
+    "U1": {"board": "A", "at": [3, 2]},
+    "R2a": {"board": "A", "at": [12, 1], "rotate": 90},
+    "VR1": {"board": "A", "side": "bottom", "at": [18, 4]},
+    "TP1": {"board": "A", "offboard": true, "at": [20, 9]}
+  },
+  "traces": [
+    {"type": "bare", "board": "A", "path": [[12, 5], [14, 5], [14, 7]]},
+    {"type": "insulated", "board": "A", "path": [[9, 8], [20, 9]], "note": "U1 D7 to the dit pad"}
+  ],
+  "blobs": [{"board": "A", "holes": [[15, 7], [16, 7], [15, 8], [16, 8]]}]
+}
+```
+
+- **Holes.** In the file a hole is `[col, row]`, counted from the top-left hole, always as seen from the top, for
+  parts and wires on either side. People see a hole by its name, as `C12`: row C, column 12. A hole has one name
+  on both sides, so in the bottom view the column numbers run right to left. A message names a hole as `hole C12`,
+  so `R2` never reads as a part.
+- **Boards.** Each board has an `id`, and a `preset` or its own size. Any key of a preset can be changed per board,
+  as `"first_hole": [5.9, 3.5]`.
+- **Parts.** `at` is the hole of the part's pad 1 (or its first pad when it has no pad 1). `rotate` turns the part
+  clockwise around that hole: 0, 90, 180 or 270. `"side": "bottom"` puts the part under the board, flipped over.
+  `offboard` makes a row of pads where the part's wires leave the board. A part with no entry is not placed yet.
+- **Traces.** `type` is `bare` (bare wire, soldered at each corner), `insulated`, `jumper` (on the top), `bridge`
+  (a solder bridge between two neighboring holes) or `leg` (a part's own lead bent along the board, with `part`
+  and `pin`). `side` is the bottom unless you say otherwise. On a side with no copper, a bare wire joins only its
+  two ends. Bare wires and legs run along rows and columns.
+- **Blobs.** A blob joins holes that touch, left, right, above or below, with solder. It needs copper on its side.
+- `parts`, `traces` and `blobs` can each carry a `note`. Any other key is an error.
+
+`uglyboard check` reports the layout's problems: a short, a bare wire over the pad of another net, a hole with two
+parts in it, parts that overlap, a body over a lead coming through from the other side, and anything on a mounting
+hole. A problem makes `check` fail.
+
+Connections still to wire and parts not placed yet are not problems. They are the work left in a layout you are
+still building. `check` sums them up in one line, such as `46 connections still to wire and 2 parts not placed.`,
+and still passes. `uglyboard check --todo` lists them, grouped by net, by hole name. `uglyboard check --complete`
+fails while any are left, for a project that should be finished. `uglyboard serve` shows problems at the top of each
+page, and never the work still to do.
+
+`uglyboard build` draws the board from the top and from the bottom, with a dashed line for each connection still to
+wire. It writes both views to `out/layout.html`, which the schematics page links to. Below the views, the page lists
+the problems, then the connections still to wire, by net. `out/layout-report.json` holds both lists.
+
+### Boards
+
+| Preset | Board | Holes |
+|---|---|---|
+| `proto-60x40` | 60 × 40 mm | 20 × 14 |
+| `proto-70x30` | 70 × 30 mm | 24 × 10 |
+| `proto-70x50` | 70 × 50 mm | 24 × 18 |
+| `proto-80x20` | 80 × 20 mm | 28 × 6 |
+| `proto-90x70` | 90 × 70 mm | 31 × 26 |
+
+Each is a two-sided protoboard with plated holes: 2.54 mm apart, 1.0 mm across, with 2.0 mm pads, on a 1.6 mm board.
+The holes sit centered on the board. A mounting hole 2.5 mm across sits 2 mm in from both edges at each corner.
+
+A board can also set `copper` to `"bottom"` (a perfboard), `mounting_holes` (a list of `[x, y, diameter]` in mm),
+`groups` (holes joined on the board, as breadboard strips), and `labels`, which names the holes:
+`{"rows": "letters", "cols": "numbers", "first": "top-left"}` is the default. `rows` and `cols` are each
+`"letters"` or `"numbers"`. `first` is the corner, seen from the top, where the names start.
+
 ## Footprints
 
 A footprint is a friendly name, or a KiCad ID such as `Package_TO_SOT_THT:TO-92_Inline`.
@@ -191,12 +263,15 @@ A footprint is a friendly name, or a KiCad ID such as `Package_TO_SOT_THT:TO-92_
 |---|---|
 | `axial-0.3in`, `axial-0.4in` | Resistor, 7.62 or 10.16 mm between the holes |
 | `do35-0.3in` | DO-35 diode, pins `K` and `A` |
-| `to92` | TO-92, pads 1 to 3 in a row |
-| `tactile-6mm` | 6 mm push button |
+| `to92` | TO-92, pads 1 to 3 in a row. On a board its legs spread to 3 holes in a row. |
+| `tactile-6mm` | 6 mm push button. Its legs bend to 3 × 2 holes. Each pin has two legs, joined inside. |
+| `trimmer-3386` | 3386 trimmer, vertical. Pins 1 and 3 two holes apart, the wiper (2) one hole to the side. |
 | `buzzer-12mm` | 12 mm buzzer, pins `+` and `-` |
 | `pot-9mm` | 9 mm pot, vertical |
 | `header-1xN`, `socket-1xN` | One row of N pins at 2.54 mm, as `header-1x7` |
 | `xiao` | Seeed XIAO, built in: pins `D0` to `D10`, `5V`, `GND` and `3V3` |
+| `trrs-breakout` | TRRS jack breakout board on a 1 × 4 header, built in: pins `sleeve`, `ring2`, `ring1`, `tip` |
+| `smartcool-jack` | Switched jack breakout board on a 1 × 5 header, built in: pins `sleeve`, `ring`, `ring_sw`, `tip_sw`, `tip` (1 to 5) |
 
 Footprints come from [KiCad's footprint library](https://gitlab.com/kicad/libraries/kicad-footprints), release
 10.0.8. The library is licensed under CC-BY-SA 4.0 with the KiCad libraries exception, which lets you use the

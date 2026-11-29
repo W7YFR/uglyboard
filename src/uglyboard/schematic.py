@@ -114,7 +114,8 @@ def entry_label(nl: Netlist, refs: Sequence[str], value: str) -> str:
 # ---- the page -------------------------------------------------------------- #
 
 
-def page_html(page: Page, nl: Netlist) -> str:
+def page_html(page: Page, nl: Netlist, layout: bool = False) -> str:
+    """schematics.html. With `layout`, the list of sheets also links to layout.html."""
     figs = []
     for i, spec in enumerate(page.sheets):
         body = "".join(
@@ -157,6 +158,9 @@ def page_html(page: Page, nl: Netlist) -> str:
     toc += [(s.id, s.nav or s.title) for s in page.sheets]
     toc += [(p.id, p.nav or p.title) for p in page.panels if p.after]
     toc.append(("parts", "Parts"))
+    links = [(f"#{i}", text) for i, text in toc]
+    if layout:
+        links.append(("layout.html", "Layout"))
 
     bom = "".join(
         f'<tr><td class="code">{esc(entry_label(nl, e.refs, e.value))}</td><td>{esc(e.value)}</td>'
@@ -168,7 +172,7 @@ def page_html(page: Page, nl: Netlist) -> str:
     for key, value in (
         ("TITLE", esc(page.title)),
         ("INTRO", f"<p>{inline(page.intro)}</p>" if page.intro else ""),
-        ("TOC", "".join(f'<a href="#{esc(i)}">{esc(t)}</a>' for i, t in toc)),
+        ("TOC", "".join(f'<a href="{esc(href)}">{esc(text)}</a>' for href, text in links)),
         ("BEFORE", "\n\n".join(before)),
         ("FIGS", "\n".join(figs)),
         ("AFTER", "\n\n".join(after)),
