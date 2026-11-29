@@ -7,6 +7,8 @@ release carries them.
 
 ## Unreleased
 
+## v0.3.0 — 2026-11-29
+
 ### Added
 
 - `uglyboard serve` serves a project's pages at `127.0.0.1`, on the first free port from 8765. When a project file changes, it builds again and each open page reloads within about a second.
