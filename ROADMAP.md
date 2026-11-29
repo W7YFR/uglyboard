@@ -7,29 +7,6 @@ Each item has:
 - **How:** what to change, and anything already known about where.
 - **Done when:** how to tell it works.
 
-## Netlist, footprints, build and check
-
-- **What:** A project describes its parts and connections in `netlist.toml`. `uglyboard build` writes the netlist
-  page and the schematics from it. `uglyboard check` reports problems in the netlist and in the drawing.
-- **How:**
-  - `netlist.toml` holds `parts` (ref, footprint, value, notes, optional `offboard = true`), `nets` (name, a list of
-    `REF.pin`, optional `current` in mA, optional notes), `codes` (value codes such as R1 = 10k) and free-form notes
-    sections. The schema is written down in the README.
-  - A footprint is pins (name, x and y in mm), a body outline, a height and a mounting style. The tool reads KiCad
-    `.kicad_mod` files with a small stdlib parser. It downloads the footprints a project uses from one pinned
-    KiCad library release into `~/.cache/uglyboard/`. A built-in table maps friendly names (`axial-0.4in`, `to92`,
-    `xiao`, `header-1xN`, `tactile-6mm`) to KiCad footprint IDs.
-  - The existing schematic generator moves in as library code: `uglyboard.sym` unchanged in behavior, plus the
-    page builder and template. A project's `schematic.py` only places parts and lists sheets.
-  - `uglyboard build` writes `netlist.md`, the schematic HTML, markdown and standalone SVGs.
-  - `uglyboard check` reports unknown parts, pins the footprint does not have, a pin on two nets, nets with one
-    pin, and drawn connections the netlist does not have. Each problem is on its own line with the file and the
-    item.
-  - The Vail XIAO build is the first example, in `examples/vail-xiao/`. CI runs `uglyboard check` on it.
-- **Done when:** `uglyboard build` on the example draws the same sheets as the current generator, `netlist.md`
-  carries the same facts as the hand-written one, `uglyboard check` passes on it, and a deliberate error in the
-  TOML is reported clearly. Tests cover the parser, the schema checks and the KiCad reader.
-
 ## Live server
 
 - **What:** `uglyboard serve` shows the project's pages in a browser, and they update a second after a file
@@ -88,6 +65,13 @@ Each item has:
   given for each end. Progress saves to `build.json` through the server. The layout view highlights the selected
   connection. The page prints cleanly.
 - **Done when:** the Vail XIAO wire list is complete and the owner can build from it, ticking rows as they go.
+
+## Suggest footprint names
+
+- **What:** When `uglyboard check` finds a footprint name it does not know, it suggests the closest names it does.
+- **How:** `difflib.get_close_matches` over the friendly names in `footprints.py`, in the message the check
+  already prints.
+- **Done when:** `to93` gets "Did you mean to92?", and a name with no close match gets no suggestion.
 
 ## Later
 

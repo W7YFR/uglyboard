@@ -113,6 +113,30 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pytest
 
-      # The example project goes through the tool itself once it exists:
-      #   uv run uglyboard check examples/vail-xiao
-      # It lands with the example, in the netlist phase of ROADMAP.md.
+      # The example project goes through the tool itself, as a user runs it.
+      # The tests use stand-in footprints. These steps use the real ones from
+      # KiCad's library, the one network access the tool makes. They are
+      # cached under the library tag that footprints.py pins, read from there
+      # so the key moves when the tag does. So gitlab.com is asked only after
+      # the tag changes, and an outage there does not fail every run.
+      #
+      # The tag must look like a release number before it is written out. A
+      # malformed tag must not reach the cache key or the output file, where a
+      # newline would add a line of its own. A bash match tests the whole
+      # string; `grep -x` would test each line and pass "10.0.8<newline>x".
+      - id: kicad
+        run: |
+          tag=$(uv run python -c 'from uglyboard.footprints import KICAD_TAG; print(KICAD_TAG)')
+          if [[ ! "$tag" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+            printf 'KICAD_TAG is not a release number: %s\n' "$tag"
+            exit 1
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/uglyboard-cache
+          key: kicad-footprints-${{ steps.kicad.outputs.tag }}
+      - run: uv run uglyboard check examples/vail-xiao
+        env:
+          UGLYBOARD_CACHE: ${{ runner.temp }}/uglyboard-cache
+      - run: uv run uglyboard build examples/vail-xiao

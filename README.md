@@ -10,8 +10,8 @@ editor. It takes a build from a list of parts and connections to a finished boar
 - **Wire list.** Each connection's wire type, length, gauge and strip length, with a checklist for the build.
 - **Live pages.** The pages in your browser update as you or an agent edit the project files.
 
-**Status:** early. `uglyboard --version` and `uglyboard --help` work. `build`, `check` and `serve` are not built
-yet. [ROADMAP.md](ROADMAP.md) has the plan.
+**Status:** early. `build` and `check` work on the netlist and the schematics. `serve`, the layout editor, the
+autorouter and the wire list are not built yet. [ROADMAP.md](ROADMAP.md) has the plan.
 
 ## Install
 
@@ -33,12 +33,12 @@ uv add "uglyboard @ git+https://github.com/W7YFR/uglyboard@v0.1.0"
 
 | Command | What it does |
 |---|---|
-| `uglyboard build [project]` | Writes the netlist page, the schematics and the board views. |
-| `uglyboard check [project]` | Prints each problem in the netlist and the drawing on its own line. |
-| `uglyboard serve [project]` | Serves the project's pages at `127.0.0.1` and reloads them when a file changes. |
+| `uglyboard build [project]` | Writes `netlist.md`, and from `schematic.py`, `schematics.html`, `schematics.md` and one SVG per sheet. |
+| `uglyboard check [project]` | Prints each problem in the netlist and the drawing on its own line. `--offline` downloads nothing. |
+| `uglyboard serve [project]` | Not built yet. It will serve the project's pages at `127.0.0.1` and reload them as files change. |
 
 `project` is the project folder. The default is the current folder. Every command gives the same output for the
-same files, and prints problems as plain text.
+same files. A command that finds a problem prints it as `file:line: item: what is wrong` and exits with status 1.
 
 ## A project
 
@@ -49,49 +49,132 @@ my-build/
   pyproject.toml   # uglyboard as a dependency, pinned to a tag
   netlist.toml     # parts and nets
   schematic.py     # the drawing: sheets of parts placed by coordinates
-  layout.json      # boards, part positions and wires (from the editor, or by hand)
-  build.json       # which wires are done
   out/             # generated pages and SVGs
 ```
 
-A short `netlist.toml`:
+Generated files go to `out/`. To use another folder, set it in the project's `pyproject.toml`:
 
 ```toml
+[tool.uglyboard]
+out = "hardware"
+```
+
+[examples/vail-xiao](examples/vail-xiao) is a whole project: a Vail Adapter on a Seeed XIAO.
+
+```sh
+uglyboard check examples/vail-xiao
+uglyboard build examples/vail-xiao
+```
+
+## netlist.toml
+
+uglyboard only reads `netlist.toml`. It never writes it.
+
+```toml
+title = "Vail XIAO netlist"
+intro = "Markdown under the title of netlist.md."
+
+[codes]               # value codes: a code stands for its value wherever the value is used
+R2 = "1k"
+
 [[parts]]
 ref = "U1"
-footprint = "xiao"
 value = "Seeed XIAO SAMD21"
+footprint = "xiao"
+notes = "on headers"
 
-[[parts]]
-ref = "R2"
-footprint = "axial-0.4in"
+[[parts]]             # several parts of one value: one ref each
+refs = ["R2a", "R2b", "R2c"]
 value = "1k"
+footprint = "axial-0.4in"
 
-[[parts]]
+[[parts]]             # pin names for a footprint's pads
+ref = "T1"
+value = "PN2222A"
+footprint = "to92"
+pins = { E = "1", B = "2", C = "3" }
+
+[[parts]]             # a part with no footprint lists its pins
 ref = "J2"
-footprint = "jack-3.5mm"
+value = "headphone jack"
+pins = ["tip", "ring", "sleeve"]
 offboard = true
 
 [[nets]]
 name = "SIDETONE"
-pins = ["U1.D10", "R2.1"]
+pins = ["U1.D10", "R2a.1"]
 
 [[nets]]
 name = "HP"
-pins = ["R2.2", "J2.T"]
-current = 3  # mA
+pins = ["R2a.2", "J2.tip", "J2.ring"]
+current = 3           # mA
+notes = "T and R are tied at the jack"
+
+[[sections]]          # markdown, after the tables in netlist.md
+title = "Notes"
+text = "PN2222A pins, flat face toward you, legs down: E, B, C."
 ```
 
-uglyboard only reads `netlist.toml`. It never writes it.
+| Key | What it holds |
+|---|---|
+| `title`, `intro` | The title and the opening text of `netlist.md`. |
+| `[codes]` | Value codes. The parts table names a group of parts by its code. |
+| `[[parts]]` | `ref` (or `refs` for several of one value), `value`, `footprint`, `pins`, `offboard`, `notes`, and `height` in mm. A ref starts with a letter, then letters, digits, `_` or `-`. |
+| `[[nets]]` | `name`, `pins` as `REF.pin`, `current` in mA, and `notes`. A pin can be on one net only. |
+| `[[sections]]` | `title` and `text`, as markdown. |
 
-The netlist format is not final until the first release that reads it.
+A part needs a `footprint`, or a `pins` list when it has none. With a footprint, a pin is a pad name (`T1.2`), a
+name from the part's `pins` table (`T1.B`), or a name the footprint gives (`D1.K` on `do35-0.3in`).
+
+## schematic.py
+
+`schematic.py` draws each sheet with `uglyboard.sym`, at explicit coordinates, and ends with a `Page`. Each part can
+name its netlist ref, and each port the pin or net it stands for. `uglyboard check` then reports each connection
+the drawing makes that the netlist does not have.
+
+`schematic.py` is Python, and `uglyboard build` and `uglyboard check` run it. Build and check only projects you trust.
+
+```python
+from uglyboard.schematic import Page, SheetSpec
+from uglyboard.sym import Sheet
+
+
+def sidetone():
+    s = Sheet()
+    s.port(40, 80, "U1 D10", "left", pin="U1.D10")
+    s.res((40, 80), (140, 80), "R2 1k", ref="R2a")  # pins 1 and 2, in that order
+    s.port(140, 80, "headphones", "right", net="HP")
+    return s
+
+
+PAGE = Page(
+    title="Vail XIAO Schematics",
+    sheets=[SheetSpec("sidetone", "Sidetone", sidetone, parts="R2a", text="D10 feeds the headphones through 1k.")],
+)
+```
+
+A sheet can show proposed changes in pink. `SheetSpec(..., proposals=[("amp", "Amp drives headphones")])` draws
+the sheet once for each set of proposals, as `draw(on)` with the keys in `on`.
 
 ## Footprints
 
-Part footprints come from [KiCad's footprint library](https://gitlab.com/kicad/libraries/kicad-footprints). The
-library is licensed under CC-BY-SA 4.0 with the KiCad libraries exception, which lets you use the footprints in
-your own designs under any license. uglyboard does not ship the library. It downloads the footprints a project uses
-from one pinned KiCad release into a cache folder (`~/.cache/uglyboard/`).
+A footprint is a friendly name, or a KiCad ID such as `Package_TO_SOT_THT:TO-92_Inline`.
+
+| Name | Footprint |
+|---|---|
+| `axial-0.3in`, `axial-0.4in` | Resistor, 7.62 or 10.16 mm between the holes |
+| `do35-0.3in` | DO-35 diode, pins `K` and `A` |
+| `to92` | TO-92, pads 1 to 3 in a row |
+| `tactile-6mm` | 6 mm push button |
+| `buzzer-12mm` | 12 mm buzzer, pins `+` and `-` |
+| `pot-9mm` | 9 mm pot, vertical |
+| `header-1xN`, `socket-1xN` | One row of N pins at 2.54 mm, as `header-1x7` |
+| `xiao` | Seeed XIAO, built in: pins `D0` to `D10`, `5V`, `GND` and `3V3` |
+
+Footprints come from [KiCad's footprint library](https://gitlab.com/kicad/libraries/kicad-footprints), release
+10.0.8. The library is licensed under CC-BY-SA 4.0 with the KiCad libraries exception, which lets you use the
+footprints in your own designs under any license. uglyboard does not ship the library. It downloads each footprint
+a project uses once, into `~/.cache/uglyboard/` (or `$UGLYBOARD_CACHE`).
 
 ## Contributing
 

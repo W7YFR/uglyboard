@@ -7,8 +7,20 @@ release carries them.
 
 ## Unreleased
 
+## v0.2.0 — 2026-11-29
+
+### Added
+
+- `netlist.toml` holds a project's parts, nets, value codes and notes.
+- `uglyboard build` writes `netlist.md`, and from a project's `schematic.py`, the schematics page, `schematics.md` and one SVG per sheet.
+- `uglyboard check` reports problems in the netlist, each on its own line with the file and the item: an unknown part, a pin the part does not have, a pin on two nets and a net with one pin.
+- `uglyboard check` also reports each connection the schematics draw that the netlist does not have.
+- Footprints come from KiCad's footprint library, downloaded once into `~/.cache/uglyboard/`. A download over 1 MB is refused. A footprint can be a friendly name, such as `to92`, `header-1x7` or `xiao`.
+- `uglyboard check --offline` uses only the footprints already downloaded.
+
 ### Development
 
+- `examples/vail-xiao` is the Vail XIAO build as an uglyboard project. CI checks and builds it, with the footprints cached under the pinned KiCad release number.
 - CI uses `actions/checkout` v7 and `actions/setup-python` v7.
 
 ## v0.1.0 — 2026-11-28
