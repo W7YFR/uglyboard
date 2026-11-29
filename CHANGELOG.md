@@ -7,6 +7,16 @@ release carries them.
 
 ## Unreleased
 
+### Added
+
+- `uglyboard serve` serves a project's pages at `127.0.0.1`, on the first free port from 8765. When a project file changes, it builds again and each open page reloads within about a second.
+- When a build finds a problem, each open page shows it at the top and keeps the last good build.
+- `uglyboard serve --port` asks for one port, and `--open` opens the pages in the browser.
+
+### Fixed
+
+- `uglyboard build` and `check` no longer leave a `__pycache__` folder in the project.
+
 ## v0.2.0 — 2026-11-29
 
 ### Added

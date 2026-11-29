@@ -7,17 +7,6 @@ Each item has:
 - **How:** what to change, and anything already known about where.
 - **Done when:** how to tell it works.
 
-## Live server
-
-- **What:** `uglyboard serve` shows the project's pages in a browser, and they update a second after a file
-  changes.
-- **How:** Serve the project folder at `http://127.0.0.1:<port>`, never `0.0.0.0`. Poll file times (stdlib only),
-  rebuild on change, and push a reload to open pages over Server-Sent Events. Every served page gets a small reload
-  script, and still works when opened from disk. The server writes only `layout.json` and `build.json`, only
-  inside the project folder, and refuses any path that resolves outside it.
-- **Done when:** editing `netlist.toml` updates the open schematics page within about a second, a request to write
-  `../anything` is refused, and the server cannot be reached from another machine.
-
 ## Boards and the layout editor
 
 - **What:** A browser editor places parts on one or two boards, on either side, and draws typed traces. `uglyboard
