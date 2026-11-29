@@ -54,7 +54,7 @@ jobs:
     steps:
       # Deep, because the check reads pyproject.toml as of the base commit and
       # a depth-1 clone does not contain it.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -94,7 +94,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version-file: pyproject.toml
