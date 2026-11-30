@@ -101,7 +101,9 @@ release: ## After merging: update main, tag and push its version, delete the bra
 	fi; \
 	git pull --ff-only; \
 	v=$$($(PY) -c 'import sys; sys.path.insert(0, "scripts"); from version import PYPROJECT, read_version; print(read_version(PYPROJECT.read_text()))'); \
-	if git rev-parse -q --verify "refs/tags/v$$v" >/dev/null; then \
+	if [ "$$v" = 0.0.0 ]; then \
+		echo "The version is 0.0.0: nothing is released yet, so there is no tag"; \
+	elif git rev-parse -q --verify "refs/tags/v$$v" >/dev/null; then \
 		echo "v$$v is already tagged; main has no new version to release"; \
 	else \
 		notes=$$($(PY) scripts/changelog.py "$$v" 2>/dev/null || true); \

@@ -38,6 +38,14 @@ section { background: var(--plate); border: 1px solid var(--rule); border-radius
 #canvas svg { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
 #canvas svg:focus-visible { outline-offset: -3px; }
 #canvas.pan svg { cursor: grab; }
+/* The view controls float in the top-right corner of the board's space, over the drawing. Fit leaves room for them. */
+.viewbar { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; padding: 3px; background: var(--plate);
+  border: 1px solid var(--ink-2); border-radius: 6px; box-shadow: 0 2px 6px rgb(0 0 0 / .25); }
+.viewbar button { min-width: 32px; height: 32px; padding: 0 7px; border-color: transparent; display: inline-flex;
+  align-items: center; justify-content: center; }
+.viewbar button:hover { border-color: var(--ink-2); }
+.viewbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-linejoin: round; }
 .tip { position: absolute; pointer-events: none; background: var(--plate); color: var(--ink); border: 1px solid var(--ink-2);
   border-radius: 4px; padding: 3px 8px; max-width: 320px; font-size: 13px; box-shadow: 0 2px 6px rgb(0 0 0 / .2); }
 .side { display: grid; gap: 12px; }
@@ -117,15 +125,6 @@ details summary { cursor: pointer; }
       </span>
     </div>
     <div class="group">
-      <button type="button" id="view" aria-keyshortcuts="T"></button>
-    </div>
-    <div class="group">
-      <span>Zoom</span>
-      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-      <button type="button" id="fit">Fit</button>
-    </div>
-    <div class="group">
       <label for="lines">View connections</label>
       <select id="lines">
         <option value="all">All</option>
@@ -155,6 +154,14 @@ details summary { cursor: pointer; }
         aria-label="The board. The arrow keys move the cursor one hole, or the selection. Enter or Space acts on the hole at the cursor."
         aria-describedby="hover"><g id="layer-board"></g><g id="layer-items"></g></svg>
       <div class="tip" id="tip" hidden></div>
+      <div class="viewbar" id="viewbar" role="toolbar" aria-label="View">
+        <button type="button" id="view" aria-keyshortcuts="T"></button>
+        <button type="button" id="turn-left" aria-keyshortcuts="Q" aria-label="Turn the view left (Q)" title="Turn the view left (Q)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6"/><path d="M4.5 10A8 8 0 1 1 6 17"/></svg></button>
+        <button type="button" id="turn-right" aria-keyshortcuts="E" aria-label="Turn the view right (E)" title="Turn the view right (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6"/><path d="M19.5 10A8 8 0 1 0 18 17"/></svg></button>
+        <button type="button" id="zoom-out" aria-label="Zoom out (scroll down)" title="Zoom out (scroll down)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button type="button" id="zoom-in" aria-label="Zoom in (scroll up)" title="Zoom in (scroll up)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+        <button type="button" id="fit" aria-label="Fit the boards in view" title="Fit the boards in view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      </div>
     </section>
 
     <div class="side">
@@ -198,6 +205,7 @@ details summary { cursor: pointer; }
             <dt><kbd>F</kbd></dt><dd>Put the selected part on the other side of the board.</dd>
             <dt><kbd>P</kbd></dt><dd>For a resistor or a diode: lay it flat, stand it on pin 1, or stand it on pin 2.</dd>
             <dt><kbd>T</kbd></dt><dd>See the board from the top or from the bottom.</dd>
+            <dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Turn the view of the board a quarter turn left or right. The board of the selection or the cursor turns. layout.json does not change.</dd>
             <dt><kbd>Delete</kbd></dt><dd>Remove the selection. A part goes back to the parts not placed.</dd>
             <dt><kbd>Esc</kbd></dt><dd>Stop drawing, or clear the selection.</dd>
             <dt>Space and drag</dt><dd>Move the view. Dragging an empty part of the board also moves the view.</dd>

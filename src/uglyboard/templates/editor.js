@@ -18,6 +18,8 @@
   const TIMEOUT = 10000; // ms a request may take
   const TOOLS = { select: "Select", wire: "Wire", solder: "Solder" };
   const KEYS = { v: "select", w: "wire", s: "solder" };
+  const TURN_WORDS = ["", ", turned right", ", turned around", ", turned left"];
+  const TURN_SAY = ["is the right way up", "is turned a quarter turn right", "is turned around", "is turned a quarter turn left"];
   const WIRE_WORDS = { bare: "bare wire", insulated: "insulated wire", jumper: "jumper", leg: "leg", bridge: "solder bridge" };
 
   // ---- state --------------------------------------------------------------- //
@@ -366,7 +368,19 @@
 
   // ---- the boards on screen ------------------------------------------------------- //
 
-  // The boards the editor can draw: in layout.json, and built, so the report has their holes.
+  // How far each board's view is turned: quarter turns clockwise on screen, 0 to 3. Only the view turns. layout.json
+  // and the hole names stay as they are. The browser keeps each board's turn, like the theme.
+  const turns = {};
+  function turnOf(id) {
+    if (!(id in turns)) {
+      const k = Number(kept("turn " + id));
+      turns[id] = [1, 2, 3].includes(k) ? k : 0;
+    }
+    return turns[id];
+  }
+
+  // The boards the editor can draw: in layout.json, and built, so the report has their holes. Each has its turn, and
+  // its width and height as it shows on screen (sw, sh), in mm.
   function boards() {
     if (!doc || !report || !report.boards) return [];
     const out = [];
@@ -374,17 +388,35 @@
     for (const spec of doc.boards) {
       const b = spec && report.boards[spec.id];
       if (!b) continue;
-      out.push({ id: spec.id, ...b, x });
-      x += b.width + GAP;
+      const turn = turnOf(spec.id);
+      const [sw, sh] = turn % 2 ? [b.height, b.width] : [b.width, b.height];
+      out.push({ id: spec.id, ...b, x, turn, sw, sh });
+      x += sw + GAP;
     }
     return out;
   }
   const boardById = (id) => boards().find((b) => b.id === id);
 
-  // mm on a board, top view, to px in the drawing, in this view.
+  // mm on a board, top view, to px in the drawing, in this view. The bottom view mirrors the board first, then the
+  // board's turn turns it on screen. So turning and flipping in any order give the same picture.
   function px(b, x, y) {
     if (view === "bottom") x = b.width - x;
-    return [(b.x + x) * SCALE, (EDGE + TITLE + y) * SCALE];
+    const [u, v] = [[x, y], [b.height - y, x], [b.width - x, b.height - y], [y, b.width - x]][b.turn || 0];
+    return [(b.x + u) * SCALE, (EDGE + TITLE + v) * SCALE];
+  }
+  // px in the drawing to mm on board b, top view: px the other way.
+  function mm(b, X, Y) {
+    const u = X / SCALE - b.x;
+    const v = Y / SCALE - EDGE - TITLE;
+    let [x, y] = [[u, v], [v, b.height - u], [b.width - u, b.height - v], [b.width - v, u]][b.turn || 0];
+    if (view === "bottom") x = b.width - x;
+    return [x, y];
+  }
+  // A step on screen, as [dx, dy] in holes, to the step in columns and rows on board b.
+  function boardStep(b, dx, dy) {
+    let [dc, dr] = [[dx, dy], [dy, -dx], [-dx, -dy], [-dy, dx]][(b && b.turn) || 0];
+    if (view === "bottom") dc = -dc;
+    return [dc, dr];
   }
   const holeMm = (b, c, r) => [b.first_hole[0] + c * b.pitch, b.first_hole[1] + r * b.pitch];
   const holePx = (b, c, r) => px(b, ...holeMm(b, c, r));
@@ -392,9 +424,7 @@
   // The hole nearest a point in the drawing, on the board under it: [board id, col, row], or null.
   function holeAt(X, Y) {
     for (const b of boards()) {
-      let x = X / SCALE - b.x;
-      const y = Y / SCALE - EDGE - TITLE;
-      if (view === "bottom") x = b.width - x;
+      const [x, y] = mm(b, X, Y);
       if (x < -2 || y < -2 || x > b.width + 2 || y > b.height + 2) continue;
       const c = Math.min(b.cols - 1, Math.max(0, Math.round((x - b.first_hole[0]) / b.pitch)));
       const r = Math.min(b.rows - 1, Math.max(0, Math.round((y - b.first_hole[1]) / b.pitch)));
@@ -716,10 +746,10 @@
   }
 
   function drawBoard(b, out) {
-    const [bx, by] = px(b, view === "bottom" ? b.width : 0, 0);
-    const side = view === "top" ? "top" : "bottom, mirrored";
+    const [bx, by] = [b.x * SCALE, (EDGE + TITLE) * SCALE];
+    const side = (view === "top" ? "top" : "bottom, mirrored") + TURN_WORDS[b.turn];
     out.push(`<text class="title" x="${f(bx)}" y="${f(by - 2 * SCALE)}">Board ${escape(b.id)} · ${escape(b.name)} · ${side}</text>`);
-    out.push(`<rect class="pcb" x="${f(bx)}" y="${f(by)}" width="${f(b.width * SCALE)}" height="${f(b.height * SCALE)}" rx="${1.5 * SCALE}"/>`);
+    out.push(`<rect class="pcb" x="${f(bx)}" y="${f(by)}" width="${f(b.sw * SCALE)}" height="${f(b.sh * SCALE)}" rx="${1.5 * SCALE}"/>`);
     const copper = b.copper === "both" || b.copper === view;
     for (const g of b.groups) {
       out.push(`<polyline class="strip" points="${g.map((h) => holePx(b, ...h).map(f).join(",")).join(" ")}"/>`);
@@ -737,17 +767,24 @@
       const [x, y] = px(b, mx, my);
       out.push(`<circle class="mount" cx="${f(x)}" cy="${f(y)}" r="${f((d / 2) * SCALE)}"/>`);
     }
-    const top = holePx(b, 0, 0)[1] - 0.75 * b.pitch * SCALE;
-    const bottom = holePx(b, 0, b.rows - 1)[1] + 0.75 * b.pitch * SCALE + 6;
+    // A label outside the hole at mm (x, y), on the side the board edge (nx, ny) faces on screen. The text stays
+    // upright at every turn.
+    const edge = (x, y, nx, ny, text) => {
+      const [X, Y] = px(b, x, y);
+      const [X2, Y2] = px(b, x + nx, y + ny);
+      if (Math.abs(X2 - X) > Math.abs(Y2 - Y)) {
+        const out = X2 < X ? -1 : 1;
+        return label(X + out * 0.6 * b.pitch * SCALE, Y + 3.5, out < 0 ? "end" : "start", text);
+      }
+      return label(X, Y2 < Y ? Y - 0.75 * b.pitch * SCALE : Y + 0.75 * b.pitch * SCALE + 6, "middle", text);
+    };
     for (let c = 0; c < b.cols; c++) {
-      const x = holePx(b, c, 0)[0];
-      out.push(label(x, top, "middle", b.col_labels[c]), label(x, bottom, "middle", b.col_labels[c]));
+      const [x, y] = holeMm(b, c, 0);
+      out.push(edge(x, y, 0, -1, b.col_labels[c]), edge(x, holeMm(b, c, b.rows - 1)[1], 0, 1, b.col_labels[c]));
     }
-    const stepX = 0.6 * b.pitch * SCALE;
     for (let r = 0; r < b.rows; r++) {
-      const xs = [holePx(b, 0, r)[0], holePx(b, b.cols - 1, r)[0]];
-      const y = holePx(b, 0, r)[1] + 3.5;
-      out.push(label(Math.min(...xs) - stepX, y, "end", b.row_labels[r]), label(Math.max(...xs) + stepX, y, "start", b.row_labels[r]));
+      const [x, y] = holeMm(b, 0, r);
+      out.push(edge(x, y, -1, 0, b.row_labels[r]), edge(holeMm(b, b.cols - 1, r)[0], y, 1, 0, b.row_labels[r]));
     }
   }
 
@@ -781,7 +818,7 @@
       // Off the board: a box in the row below it, a flying lead to each hole a pin lands at, and a tag on the hole.
       const spot = trays[ref] || [b.first_hole[0], b.height + TRAY];
       const [bx, by] = px(b, ...spot);
-      const middle = (holePx(b, 0, 0)[0] + holePx(b, b.cols - 1, 0)[0]) / 2;
+      const middle = px(b, b.width / 2, b.height / 2)[0];
       const stepPx = 0.5 * b.pitch * SCALE;
       for (const q of s.pins) {
         const [x, y] = holePx(b, ...q.hole);
@@ -955,8 +992,8 @@
       y1 = Math.max(y1, y);
     };
     for (const b of bs) {
-      add(px(b, -EDGE / 2, -TITLE - 2));
-      add(px(b, b.width + EDGE / 2, b.height + EDGE / 2));
+      add([(b.x - EDGE / 2) * SCALE, (EDGE - 2) * SCALE]);
+      add([(b.x + b.sw + EDGE / 2) * SCALE, (EDGE + TITLE + b.sh + EDGE / 2) * SCALE]);
       for (const [x, y] of Object.values(tray(b))) add(px(b, x, y + 4));
     }
     for (const ref of Object.keys(doc.parts)) {
@@ -971,13 +1008,15 @@
 
   function fit() {
     const e = extent();
-    // Keep the shape of the space on screen, so nothing is cut off.
+    // Keep the shape of the space on screen, so nothing is cut off. The view controls float at the top, so the
+    // drawing fits in the space below them.
     const sw = svg.clientWidth || e.w;
     const sh = svg.clientHeight || e.h;
-    const scale = Math.max(e.w / sw, e.h / sh);
+    const room = Math.min(($("viewbar").offsetHeight || 0) + 12, sh / 2);
+    const scale = Math.max(e.w / sw, e.h / (sh - room));
     const w = sw * scale;
     const h = sh * scale;
-    box = { x: e.x - (w - e.w) / 2, y: e.y - (h - e.h) / 2, w, h };
+    box = { x: e.x - (w - e.w) / 2, y: e.y - room * scale - ((sh - room) * scale - e.h) / 2, w, h };
     fitted = true;
   }
 
@@ -995,6 +1034,7 @@
   function draw() {
     const bs = boards();
     $("waiting").hidden = true;
+    $("viewbar").hidden = !bs.length; // nothing to view yet
     if (!doc || !bs.length) {
       $("layer-board").innerHTML = "";
       $("layer-items").innerHTML = "";
@@ -1324,8 +1364,11 @@
     for (const b of document.querySelectorAll("[data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === tool));
     for (const b of document.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", String(b.dataset.kind === wireKind));
     $("wire-kind").hidden = tool !== "wire";
-    $("view").innerHTML = `View ${view} <kbd>T</kbd>`;
-    $("view").setAttribute("aria-label", `View ${view}. Press T to view the ${view === "top" ? "bottom" : "top"}.`);
+    // The side in view, as a word. The button shows the other side.
+    const other = view === "top" ? "bottom" : "top";
+    $("view").textContent = cap(view);
+    $("view").setAttribute("aria-label", `Viewing the ${view}. Show the ${other} (T)`);
+    $("view").setAttribute("title", `Viewing the ${view}. Show the ${other} (T)`);
     $("lines").value = lineMode;
     $("undo").disabled = !undo.length;
     $("redo").disabled = !redo.length;
@@ -1483,9 +1526,7 @@
       const s = shape(ref);
       if (!s) continue;
       const b = s.board;
-      let x = X / SCALE - b.x;
-      if (view === "bottom") x = b.width - x;
-      const y = Y / SCALE - EDGE - TITLE;
+      const [x, y] = mm(b, X, Y);
       const pin = s.pins.find((q) => Math.hypot(...holePx(b, ...q.hole).map((v, k) => v - [X, Y][k])) < Math.max(9, 7 * u));
       if (s.offboard) {
         if (pin) found.push({ kind: "land", ref, pin: pin.pin, here: true, rank: -1 });
@@ -1508,22 +1549,24 @@
 
   // ---- changing the selection ------------------------------------------------------------ //
 
-  // Move the selection by holes as it looks on screen. In the bottom view, left on screen is right in the top view.
+  // Move the selection by holes as it looks on screen. In the bottom view, left on screen is right in the top view,
+  // and on a turned board, up on screen can be along a row.
   function move(dx, dy) {
-    const dc = view === "bottom" ? -dx : dx;
     // With the Wire or the Solder tool, and with a part in hand, the arrow keys move the cursor.
     if (placing || draft || !sel || tool !== "select") {
       keyboard = true;
-      moveCursor(dc, dy);
+      const [dc, dr] = boardStep(boardById(cursor && cursor[0]) || boards()[0], dx, dy);
+      moveCursor(dc, dr);
       return;
     }
     const item = selected();
     if (!item) return;
+    const [dc, dr] = boardStep(boardById(item.board), dx, dy);
     let stayed = 0;
     change("", () => {
-      if (sel.kind === "part") stayed = shiftPart(sel.ref, item.board, [item.at[0] + dc, item.at[1] + dy]);
-      else if (sel.kind === "trace") item.path = item.path.map(([c, r]) => [c + dc, r + dy]);
-      else item.holes = item.holes.map(([c, r]) => [c + dc, r + dy]);
+      if (sel.kind === "part") stayed = shiftPart(sel.ref, item.board, [item.at[0] + dc, item.at[1] + dr]);
+      else if (sel.kind === "trace") item.path = item.path.map(([c, r]) => [c + dc, r + dr]);
+      else item.holes = item.holes.map(([c, r]) => [c + dc, r + dr]);
     });
     if (sel.kind === "part") say(`Moved ${sel.ref}.${stayedNote(stayed)}`);
   }
@@ -1581,10 +1624,12 @@
       const i = bs.findIndex((b) => b.id === id);
       c += dc;
       r = Math.max(0, Math.min(bs[i].rows - 1, r + dr));
-      // Off one side of a board and onto the next one, in the order they show on screen.
+      // Off one side of a board and onto the next one, in the order they show on screen. Only for boards not turned,
+      // where a row runs across the screen.
       const order = view === "bottom" ? -1 : 1;
-      if (c < 0 && bs[i - order]) [id, c] = [bs[i - order].id, view === "bottom" ? 0 : bs[i - order].cols - 1];
-      else if (c >= bs[i].cols && bs[i + order]) [id, c] = [bs[i + order].id, view === "bottom" ? bs[i + order].cols - 1 : 0];
+      const across = (j) => bs[j] && !bs[i].turn && !bs[j].turn;
+      if (c < 0 && across(i - order)) [id, c] = [bs[i - order].id, view === "bottom" ? 0 : bs[i - order].cols - 1];
+      else if (c >= bs[i].cols && across(i + order)) [id, c] = [bs[i + order].id, view === "bottom" ? bs[i + order].cols - 1 : 0];
       const b = boardById(id);
       cursor = [id, Math.max(0, Math.min(b.cols - 1, c)), Math.max(0, Math.min(b.rows - 1, r))];
     }
@@ -1702,6 +1747,20 @@
     placing = null;
     tool = name;
     say(name === "wire" ? `Wire: ${wireKind}.` : `${TOOLS[name]}.`);
+    buttons();
+    draw();
+  }
+
+  // Turn the view of one board a quarter turn: by 1 to the right, by -1 to the left. The board of the selection or
+  // the cursor turns, else the first board.
+  function turnView(by) {
+    const item = selected();
+    const b = boardById((item && item.board) || (cursor && cursor[0])) || boards()[0];
+    if (!b) return;
+    turns[b.id] = (b.turn + by + 4) % 4;
+    keep("turn " + b.id, String(turns[b.id]));
+    fitted = false;
+    say(`${boards().length > 1 ? `Board ${b.id}` : "The board"} ${TURN_SAY[turns[b.id]]}.`);
     buttons();
     draw();
   }
@@ -1996,6 +2055,8 @@
     if (key === "p") return cyclePose();
     if (key === "l" && !$("ask").hidden) return $("ask").querySelector && $("ask").querySelector("button").click();
     if (key === "t") return setView(view === "top" ? "bottom" : "top");
+    if (key === "q") return turnView(-1);
+    if (key === "e") return turnView(1);
     if (KEYS[key]) return setTool(KEYS[key]);
   });
   window.addEventListener("keyup", (e) => {
@@ -2048,6 +2109,8 @@
       return draw();
     }
     if (b.id === "view") return setView(view === "top" ? "bottom" : "top");
+    if (b.id === "turn-left") return turnView(-1);
+    if (b.id === "turn-right") return turnView(1);
     if (b.id === "zoom-in") return zoom(1 / 1.25);
     if (b.id === "zoom-out") return zoom(1.25);
     if (b.id === "fit") {

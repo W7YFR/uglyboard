@@ -24,11 +24,13 @@ As a command, with [uv](https://docs.astral.sh/uv/):
 uv tool install git+https://github.com/W7YFR/uglyboard
 ```
 
-In a project, pinned to a release tag so every build of the project uses the same version of the tool:
+In a project:
 
 ```sh
-uv add "uglyboard @ git+https://github.com/W7YFR/uglyboard@v0.1.0"
+uv add "uglyboard @ git+https://github.com/W7YFR/uglyboard"
 ```
+
+uglyboard has no release yet, so this installs the latest main. Once there is a release, pin its tag, such as `@v0.1.0`, so every build of the project uses the same version of the tool.
 
 ## Commands
 
@@ -291,9 +293,13 @@ The editor works part by part. The line at the top always says what to do next.
   move the hole its lead lands at.
 - **Clear the board** takes every part off the board and removes every wire and solder. The boards stay. It asks
   first, and Undo brings it all back.
-- **Seeing the board.** **View top** switches to the bottom and back. Zoom with the wheel, a pinch or the **+** and
-  **−** buttons. Drag the empty space around the board, or hold Space and drag, to move the view. With **Select**,
-  an empty part of the board moves the view too. **Fit** shows every board and every part that hangs off one.
+- **Seeing the board.** The view controls float in the top-right corner of the board's space. **Top** or
+  **Bottom** says the side in view, and a click shows the other side. The turn buttons turn the view of a board a
+  quarter turn left or right: the board of the selection or the cursor, else the first board. Hole names stay with
+  the board, and `layout.json` does not change. The browser keeps each board's turn. Zoom with the wheel, a pinch or
+  the **+** and **−** buttons. Drag the empty space around the board, or hold Space and drag, to move the view. With
+  **Select**, an empty part of the board moves the view too. **Fit** shows every board and every part that hangs
+  off one, below the view controls.
   **View connections** shows the dashed lines for all parts, for the selected part or the part in hand, or none.
   The eye beside a placed part hides it.
 - **Parts.** Each part shows its real outline, a square on pin 1, and what shows which way it faces: the USB end of
@@ -312,18 +318,20 @@ The editor works part by part. The line at the top always says what to do next.
 | Key | What it does |
 |---|---|
 | `V` `W` `S` | Pick a tool: Select, Wire, Solder. `W` again switches between bare and insulated wire. |
-| Arrow keys | With Select, move the selected part, wire or solder one hole, the way it looks on screen. Otherwise, move the cursor. |
+| Arrow keys | With Select, move the selected part, wire or solder one hole, the way it looks on screen, at any turn. Otherwise, move the cursor. |
 | `Enter`, Space | Act on the hole at the cursor. While you draw a wire, Space adds a bend and `Enter` finishes it. |
 | `R` | Turn the selected part a quarter turn, clockwise as you see it. |
 | `F` | Put the selected part on the other side of the board. |
 | `P` | Lay a resistor or a diode flat, stand it on pin 1, or stand it on pin 2. |
 | `T` | See the board from the top or from the bottom. |
+| `Q`, `E` | Turn the view of the board a quarter turn left or right. |
 | `Delete` | Remove the selection. A part goes back to the parts not placed. |
 | `Esc` | Stop drawing, or clear the selection. |
 | Space and drag | Move the view. A drag on the empty space around the board does too. |
 | `⌘ Z`, `⇧ ⌘ Z` | Undo and Redo. On Windows and Linux, use Ctrl. |
 
-Every tool, Undo, Redo and zoom also has a button.
+Every tool, Undo, Redo, the view and zoom also has a button. Point at a view button to see what it does and its
+key.
 
 ### Board colors
 

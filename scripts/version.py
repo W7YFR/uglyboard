@@ -39,6 +39,9 @@ NAME = "uglyboard"
 
 Level = Literal["major", "minor", "patch"]
 
+# The version while nothing is released.
+UNRELEASED = "0.0.0"
+
 # What each branch prefix is worth.
 #
 # `chore` bumps the patch rather than nothing, which is the one choice here
@@ -411,6 +414,15 @@ def main(argv: list[str]) -> None:
         already = f"{ref} is already a release commit ({subject})"
     elif any(is_release_subject(c) for c in landed):
         already = f"this change already carries {next(c for c in landed if is_release_subject(c))}"
+
+    # 0.0.0 means nothing is released yet. Changes merge without a bump, and
+    # their entries stay under Unreleased. The first release is forced:
+    # `python3 scripts/version.py --commit --release minor` makes it 0.1.0.
+    if current == UNRELEASED and not force:
+        sys.stderr.write("version 0.0.0: not released yet, so no bump\n")
+        sys.stdout.write(f"{current}\n")
+        report(current, "none", current)
+        return
 
     if not shipping and not force:
         sys.stderr.write("no build input changed; nothing to release\n")
