@@ -128,9 +128,17 @@ def test_the_editor_has_a_labeled_button_for_each_tool_and_for_undo(project):
     assert '<button type="button" data-kind="bare" aria-pressed="true">Bare</button>' in html
     assert '<button type="button" data-kind="insulated" aria-pressed="false">Insulated</button>' in html
     assert '<button type="button" id="undo"' in html and '<button type="button" id="redo"' in html
-    assert '<button type="button" id="view" aria-keyshortcuts="T">' in html  # one toggle, its words set by the script
-    for zoom in ('id="zoom-in"', 'id="zoom-out"', 'id="fit">Fit</button>'):
-        assert zoom in html
+    toolbar = html.split('role="toolbar" aria-label="Tools"')[1].split("</div>\n  <p")[0]
+    canvas = html.split('<div class="viewbar" id="viewbar" role="toolbar" aria-label="View">')[1].split("</div>")[0]
+    # The view controls float on the canvas, not in the toolbar.
+    assert '<button type="button" id="view" aria-keyshortcuts="T"></button>' in canvas  # its word set by the script
+    for name, key in (("turn-left", "Turn the view left (Q)"), ("turn-right", "Turn the view right (E)")):
+        assert f'id="{name}" aria-keyshortcuts="{key[-2]}" aria-label="{key}" title="{key}"' in canvas
+    for name, label in (("zoom-out", "Zoom out"), ("zoom-in", "Zoom in"), ("fit", "Fit the boards in view")):
+        assert f'id="{name}" aria-label="{label}' in canvas
+    assert 'data-tool="select"' in toolbar and 'id="undo"' in toolbar and 'id="lines"' in toolbar
+    for name in ("view", "turn-left", "turn-right", "zoom-out", "zoom-in", "fit"):
+        assert f'id="{name}"' not in toolbar
 
 
 def test_an_out_folder_outside_the_project_leaves_the_editor_without_a_report(project, tmp_path):

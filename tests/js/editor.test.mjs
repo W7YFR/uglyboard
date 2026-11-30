@@ -465,7 +465,7 @@ test("solder never joins a locked piece", async () => {
 test("a view the browser kept is used only when it is top or bottom", async () => {
   const ed = editor(text(BASE), report(), { stored: { "uglyboard.editor view": '<img src=x onerror="alert(1)">' } });
   await wait(50);
-  assert.equal(ed.el("view").innerHTML, "View top <kbd>T</kbd>");
+  assert.equal(ed.el("view").textContent, "Top");
 });
 
 // ---- round 4: the wire kind, panning, and what to place next ------------------- //
@@ -559,4 +559,119 @@ test("View connections takes the old name for Selected", async () => {
   const ed = editor(text(BASE), report(), { stored: { "uglyboard.editor lines": "part" } });
   await wait(50);
   assert.equal(ed.el("lines").value, "selected");
+});
+
+// ---- turning the view ----------------------------------------------------------- //
+
+// Where hole (c, r) of board A shows on screen, at `turn` quarter turns right, from the top or the bottom. Worked out
+// from which way the columns and rows run on screen, not from the editor's own mapping. Board A of report() is
+// 30 × 25 mm. Its middle shows at the middle of the turned board, below the title.
+const RIGHT = [1, 0];
+const DOWN = [0, 1];
+const LEFT = [-1, 0];
+const UP = [0, -1];
+const COLS = { top: [RIGHT, DOWN, LEFT, UP], bottom: [LEFT, UP, RIGHT, DOWN] }; // the way column numbers grow
+const ROWS = [DOWN, LEFT, UP, RIGHT]; // the way row letters grow, from the top or the bottom
+function seen(c, r, turn, side) {
+  const [sw, sh] = turn % 2 ? [25, 30] : [30, 25];
+  const x = 3.57 + c * 2.54 - 15;
+  const y = 3.61 + r * 2.54 - 12.5;
+  const [cx, cy] = COLS[side][turn];
+  const [rx, ry] = ROWS[turn];
+  return [(10 + sw / 2 + cx * x + rx * y) * 8, (16 + sh / 2 + cy * x + ry * y) * 8];
+}
+
+for (const side of ["top", "bottom"]) {
+  for (const turn of [0, 1, 2, 3]) {
+    test(`placing, wiring and solder land on the right holes, ${side} view, ${turn} quarter turns right`, async () => {
+      const ed = editor(text(BASE));
+      await wait(50);
+      if (side === "bottom") ed.key("t");
+      for (let k = 0; k < turn; k++) ed.key("e");
+      const at = (c, r) => seen(c, r, turn, side);
+      ed.click({ ref: "R1" }); // in hand
+      clickAt(ed, at(2, 3));
+      ed.click({ tool: "wire" });
+      clickAt(ed, at(0, 5));
+      clickAt(ed, at(3, 6));
+      ed.key("Enter");
+      ed.click({ tool: "solder" });
+      dragFrom(ed, at(5, 1), at(6, 1), at(7, 1));
+      await saved();
+      const lay = ed.layout();
+      assert.deepEqual(lay.parts.R1, side === "top" ? { board: "A", at: [2, 3] } : { board: "A", at: [2, 3], side: "bottom" });
+      assert.deepEqual(lay.traces.map((t) => t.path), [[[0, 5], [3, 6]]]);
+      assert.deepEqual(lay.blobs.map((x) => x.holes.map(String).sort()), [["5,1", "6,1", "7,1"]]);
+      assert.equal(ed.stored["uglyboard.editor turn A"], turn ? String(turn) : undefined);
+    });
+  }
+}
+
+test("an arrow key moves a part the way it looks on screen, on a turned board", async () => {
+  const ed = editor(text(LAYOUT)); // R1 at D4, [3, 3]
+  await wait(50);
+  ed.key("e"); // a quarter turn right: columns run down the screen, rows run to the left
+  ed.click({ ref: "R1" });
+  ed.key("ArrowRight"); // right on screen is back one row
+  ed.key("ArrowDown"); // down on screen is on one column
+  await saved();
+  assert.deepEqual(ed.layout().parts.R1.at, [4, 2]);
+  ed.key("t"); // from the bottom: columns now run up the screen
+  ed.key("ArrowDown");
+  await saved();
+  assert.deepEqual(ed.layout().parts.R1.at, [3, 2]);
+});
+
+test("turning the view changes nothing in layout.json, and the browser keeps the turn", async () => {
+  const ed = editor(text(LAYOUT));
+  await wait(50);
+  ed.key("q"); // a quarter turn left
+  assert.equal(ed.status(), "The board is turned a quarter turn left.");
+  ed.click({}, { id: "turn-right" }); // back the right way up
+  ed.click({}, { id: "turn-right" });
+  assert.equal(ed.status(), "The board is turned a quarter turn right.");
+  await saved();
+  assert.equal(ed.puts.length, 0);
+  const again = editor(text(LAYOUT), report(), { stored: { "uglyboard.editor turn A": "1" } });
+  await wait(50);
+  again.click({ ref: "R1" });
+  again.key("ArrowDown"); // kept turn: down on screen is on one column
+  await saved();
+  assert.deepEqual(again.layout().parts.R1.at, [4, 3]);
+});
+
+test("each view button on the canvas does what its key does", async () => {
+  const byKey = editor(text(LAYOUT));
+  const byButton = editor(text(LAYOUT));
+  await wait(50);
+  const press = (id) => byButton.click({}, { id });
+  const same = (what) => {
+    assert.equal(byButton.el("view").textContent, byKey.el("view").textContent, what);
+    assert.equal(byButton.status(), byKey.status(), what);
+    assert.equal(byButton.el("board").attrs.viewBox, byKey.el("board").attrs.viewBox, what);
+  };
+  assert.equal(byButton.el("view").textContent, "Top");
+  assert.equal(byButton.el("view").attrs["aria-label"], "Viewing the top. Show the bottom (T)");
+  byKey.key("t");
+  press("view");
+  same("T");
+  assert.equal(byButton.el("view").textContent, "Bottom");
+  byKey.key("e");
+  press("turn-right");
+  same("E");
+  byKey.key("q");
+  byKey.key("q");
+  press("turn-left");
+  press("turn-left");
+  same("Q");
+  const fitted = byButton.el("board").attrs.viewBox;
+  press("zoom-in");
+  assert.notEqual(byButton.el("board").attrs.viewBox, fitted);
+  press("zoom-out");
+  press("zoom-out");
+  assert.notEqual(byButton.el("board").attrs.viewBox, fitted);
+  press("fit");
+  assert.equal(byButton.el("board").attrs.viewBox, fitted);
+  await saved();
+  assert.equal(byButton.puts.length, 0);
 });
