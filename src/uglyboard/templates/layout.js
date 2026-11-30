@@ -1,8 +1,10 @@
-// The board colors on layout.html: the theme picker and the Custom panel. The page writes no files. It remembers the
-// choice in this browser only, and works without that memory.
+// The board colors on layout.html and in the editor: the theme picker and, on layout.html, the Custom panel. The page
+// writes no files. It remembers the choice in this browser only, and works without that memory. The editor shares
+// the choice with layout.html: it names that page's path in the data as storeAs, so both
+// pages use one key.
 (() => {
   const D = JSON.parse(document.getElementById("theme-data").textContent);
-  const KEY = "uglyboard.theme " + location.pathname;
+  const KEY = "uglyboard.theme " + (D.storeAs || location.pathname);
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const $ = (id) => document.getElementById(id);
   const style = $("theme-now");
@@ -136,8 +138,10 @@
   function choose(id) {
     if (id === "custom" && !custom) startCustom(choice);
     choice = id;
-    panel.hidden = id !== "custom";
-    if (id === "custom") fill();
+    if (panel) {
+      panel.hidden = id !== "custom";
+      if (id === "custom") fill();
+    }
     apply();
     remember();
   }
@@ -154,13 +158,36 @@
     remember();
   }
 
+  select.addEventListener("change", () => choose(select.value));
+  // A choice made in another tab, as on layout.html while the editor is open, shows here too.
+  addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    const now = remembered();
+    custom = now.custom && now.custom.colors ? now.custom : custom;
+    if ([...select.options].some((o) => o.value === now.choice) && (now.choice !== "custom" || custom)) {
+      choice = now.choice;
+      select.value = choice;
+      if (panel) {
+        panel.hidden = choice !== "custom";
+        if (choice === "custom") fill();
+      }
+      apply();
+    }
+  });
+
+  select.value = choice;
+  $("colors").hidden = false;
+  if (!panel) {
+    choose(choice);
+    return;
+  }
+
   for (const input of panel.querySelectorAll("input[data-name]")) {
     input.addEventListener("input", () => {
       if (HEX.test(input.value)) change(input.dataset.name, input.value);
       else input.setAttribute("aria-invalid", "true");
     });
   }
-  select.addEventListener("change", () => choose(select.value));
   $("reset").addEventListener("click", () => {
     startCustom(custom.from);
     choose("custom");
@@ -189,7 +216,5 @@
     if (choice === "custom") showRatios();
   });
 
-  select.value = choice;
-  $("colors").hidden = false;
   choose(choice);
 })();

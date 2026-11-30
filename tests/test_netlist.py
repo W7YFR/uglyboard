@@ -117,3 +117,21 @@ def test_a_part_with_a_footprint_and_a_pins_list(tmp_path):
 )
 def test_split_pin(text, parsed):
     assert split_pin(text) == parsed
+
+
+@pytest.mark.parametrize(
+    ("body", "read"),
+    [("{ circle = 9.25 }", {"circle": 9.25}), ("{ box = [6, 4] }", {"box": [6.0, 4.0]})],
+)
+def test_a_part_body_from_the_netlist(tmp_path, body, read):
+    nl, problems = write(tmp_path, GOOD.replace('footprint = "xiao"\n', f'footprint = "xiao"\nbody = {body}\n'))
+    assert problems == [] and nl.parts["U1"].body == read
+
+
+@pytest.mark.parametrize("body", ["9.25", "{ circle = -1 }", "{ box = [6] }", "{ square = 6 }"])
+def test_a_bad_part_body_says_what_to_write(tmp_path, body):
+    _, problems = write(tmp_path, GOOD.replace('footprint = "xiao"\n', f'footprint = "xiao"\nbody = {body}\n'))
+    assert any(
+        "body must be a circle or a box in mm, as body = { circle = 9.25 } or body = { box = [6, 4] }." in m
+        for m in messages(problems)
+    ), messages(problems)

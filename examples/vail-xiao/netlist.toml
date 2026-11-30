@@ -58,6 +58,7 @@ offboard = true
 ref = "BZ1"
 value = "passive magnetic buzzer, 16.5Ω measured"
 footprint = "buzzer-12mm"
+body = { circle = 9.25 }  # measured. The KiCad footprint draws 12 mm.
 
 [[parts]]
 ref = "T1"

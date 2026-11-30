@@ -7,22 +7,6 @@ Each item has:
 - **How:** what to change, and anything already known about where.
 - **Done when:** how to tell it works.
 
-## The layout editor
-
-- **What:** A browser editor places parts on one or two boards, on either side, and draws the wires, blobs and
-  bridges. It writes `layout.json`.
-- **How:**
-  - Plain JS on an SVG canvas, served by `uglyboard serve`. Parts snap to holes. R rotates a part. F moves a part
-    to the other side. Off-board parts are a row of pads. Two boards, A and B, side by side.
-  - Ratsnest lines for every connection not yet made, from `out/layout-report.json`.
-  - Each trace type with its color, drawn hole to hole.
-  - The checks live in Python only. The editor saves `layout.json`, the server rebuilds, and the editor reads the
-    problems and the ratsnest from `out/layout-report.json` on the "built" event.
-  - Reloads when `layout.json` changes on disk, but not after its own save.
-- **Done when:** the Vail XIAO parts can be placed on a 70 × 30 mm board, wired by hand, saved, reloaded and
-  drawn. Every check fires on a deliberate example. An edit to `layout.json` in a text editor shows in the open
-  editor.
-
 ## Autorouter
 
 - **What:** `uglyboard route`, and a button in the editor, route the connections not yet made.

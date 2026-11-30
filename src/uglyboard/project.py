@@ -17,11 +17,15 @@ from uglyboard import check as checks
 from uglyboard import layout, render, themes
 from uglyboard.footprints import Library
 from uglyboard.netlist import Netlist, Problem, load
-from uglyboard.schematic import Page, draw, netlist_md, page_html, schematics_md
+from uglyboard.schematic import Page, draw, netlist_md, page_html, schematics_md, sheet_parts
 
 NETLIST = "netlist.toml"
 SCHEMATIC = "schematic.py"
 SVG_DIR = "schematics"
+
+
+class ProjectError(ValueError):
+    """A project setting the tool cannot use. The message says what to change."""
 
 
 @dataclass
@@ -42,7 +46,12 @@ class Project:
                 pass
         if not isinstance(config, dict):
             config = {}
-        return cls(root, (root / config.get("out", "out")).resolve(), config)
+        out = config.get("out", "out")
+        if not isinstance(out, str) or not out:
+            raise ProjectError(
+                'In pyproject.toml, [tool.uglyboard] out must be a folder name in quotes, as out = "out".'
+            )
+        return cls(root, (root / out).resolve(), config)
 
     def theme(self) -> tuple[themes.Theme, list[Problem]]:
         """The board's colors from pyproject.toml, and a problem for each bad setting."""
@@ -105,9 +114,11 @@ def build(project: Project, library: Library | None = None) -> tuple[list[Path],
 
     files: dict[Path, str] = {project.out / "netlist.md": netlist_md(nl)}
     svg_dir = project.out / SVG_DIR
+    sheets: list[dict] = []
     if page is not None:
         try:
             md, svgs = schematics_md(page, nl, SVG_DIR)
+            sheets = sheet_parts(page)
             files[project.out / "schematics.md"] = md
             files[project.out / "schematics.html"] = page_html(page, nl, (project.root / layout.FILE).exists())
         except Exception as e:  # A sheet's draw function is the project's code.
@@ -116,12 +127,15 @@ def build(project: Project, library: Library | None = None) -> tuple[list[Path],
             files[svg_dir / name] = svg
 
     if (project.root / layout.FILE).exists():
-        lay, report = project.layout(nl, checks.Pins(nl, library or Library()))
+        pins = checks.Pins(nl, library or Library())
+        lay, report = project.layout(nl, pins)
         if lay is None:
             return [], report.problems
         files[project.out / "layout-top.svg"] = render.svg(lay, report, "top", theme)
         files[project.out / "layout-bottom.svg"] = render.svg(lay, report, "bottom", theme)
-        files[project.out / "layout-report.json"] = report.as_json(lay)
+        # The editor groups its parts list by these sheets. With no sheets, the list has one order only.
+        editor = {**layout.editor_data(lay, nl, pins), "sheets": sheets}
+        files[project.out / "layout-report.json"] = report.as_json(lay, editor)
         title = f"{nl.title} · layout" if nl.title else "Layout"
         files[project.out / "layout.html"] = render.page(lay, report, title, page is not None, theme)
 

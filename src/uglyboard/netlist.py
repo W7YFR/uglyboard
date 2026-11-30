@@ -17,6 +17,12 @@
     value = "10k"
     footprint = "axial-0.4in"
 
+    [[parts]]          # a body that differs from the footprint's: a circle or a box, in mm
+    ref = "BZ1"
+    value = "buzzer"
+    footprint = "buzzer-12mm"
+    body = { circle = 9.25 }
+
     [[parts]]          # a part with no footprint lists its pins by name
     ref = "J1"
     value = "key jack, TRS"
@@ -34,6 +40,8 @@
     text = "..."
 
 `pins` on a part with a footprint is a table of friendly pin names, each to a pad: `pins = { E = "1", B = "2" }`.
+`body` is a circle's diameter, `{ circle = 9.25 }`, or a box's width and height, `{ box = [6, 4] }`, in mm, seen from
+the top with the part unturned. It sits on the center of the footprint's own body.
 uglyboard only reads this file. It never writes it.
 """
 
@@ -71,6 +79,7 @@ class Part:
     notes: str
     height: float | None
     line: int | None
+    body: dict | None = None  # {"circle": d} or {"box": [w, h]}, mm
 
 
 @dataclass
@@ -134,7 +143,7 @@ def _table_lines(text: str, name: str) -> list[int]:
 
 
 TOP_KEYS = {"title", "intro", "codes", "parts", "nets", "sections"}
-PART_KEYS = {"ref", "refs", "value", "footprint", "pins", "offboard", "notes", "height"}
+PART_KEYS = {"ref", "refs", "value", "footprint", "pins", "offboard", "notes", "height", "body"}
 NET_KEYS = {"name", "pins", "current", "notes"}
 SECTION_KEYS = {"title", "text"}
 
@@ -284,6 +293,11 @@ def _part(nl: Netlist, entry: object, i: int, line: int | None, bad) -> None:
         bad(item, "height must be a number of mm above the board, as height = 8.", line)
         height = None
 
+    body = _body(entry.get("body"))
+    if body is False:
+        bad(item, "body must be a circle or a box in mm, as body = { circle = 9.25 } or body = { box = [6, 4] }.", line)
+        body = None
+
     pins = entry.get("pins")
     pin_list: list[str] | None = None
     pin_map: dict[str, str] = {}
@@ -316,7 +330,23 @@ def _part(nl: Netlist, entry: object, i: int, line: int | None, bad) -> None:
         elif ref in nl.parts:
             bad(f"part {ref}", f"Two parts have the ref {ref}. The other one is at line {nl.parts[ref].line}.", line)
         else:
-            nl.parts[ref] = Part(ref, value, footprint, pin_list, pin_map, offboard, notes, height, line)
+            nl.parts[ref] = Part(ref, value, footprint, pin_list, pin_map, offboard, notes, height, line, body)
             good.append(ref)
     if good:
         nl.entries.append(PartEntry(good, value, footprint, offboard, notes, line))
+
+
+def _body(v) -> dict | None | bool:
+    """A part's `body`, checked: {"circle": d} or {"box": [w, h]}. None when there is none, False when it is bad."""
+    if v is None:
+        return None
+
+    def size(x) -> bool:
+        return isinstance(x, int | float) and not isinstance(x, bool) and x > 0
+
+    if isinstance(v, dict) and set(v) == {"circle"} and size(v["circle"]):
+        return {"circle": float(v["circle"])}
+    if isinstance(v, dict) and set(v) == {"box"} and isinstance(v["box"], list) and len(v["box"]) == 2:
+        if all(size(x) for x in v["box"]):
+            return {"box": [float(x) for x in v["box"]]}
+    return False

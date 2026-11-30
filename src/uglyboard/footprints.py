@@ -14,7 +14,7 @@ import urllib.request
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from uglyboard.kicad import Footprint, Pad, SexprError, read_footprint
+from uglyboard.kicad import Footprint, Pad, SexprError, Shape, read_footprint
 
 # The KiCad library release the footprints come from. Change it on purpose: a new release can move pads.
 KICAD_TAG = "10.0.8"
@@ -68,18 +68,44 @@ def _xiao() -> Footprint:
     pads += [Pad(n, rows, i * pitch, 1.7, 1.7, 1.0) for i, n in enumerate(right)]
     w, h = 17.8, 21.0
     x0, y0 = (rows - w) / 2, (6 * pitch - h) / 2
-    return Footprint("XIAO", tuple(pads), (x0, y0, x0 + w, y0 + h), "through-hole")
+    # The USB-C socket, 9 mm wide, at the top edge, standing 1.5 mm past it.
+    usb = _rect(rows / 2 - 4.5, y0 - 1.5, rows / 2 + 4.5, y0 + 6.0)
+    return Footprint("XIAO", tuple(pads), (x0, y0, x0 + w, y0 + h), "through-hole", **_boxed(x0, y0, w, h, usb))
+
+
+def _rect(x0: float, y0: float, x1: float, y1: float) -> tuple[tuple[float, float], ...]:
+    return ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))
+
+
+def _boxed(x0: float, y0: float, w: float, h: float, *marks) -> dict:
+    """A built-in footprint's shape, a box, and its marks."""
+    return {"shape": Shape(points=_rect(x0, y0, x0 + w, y0 + h)[:4]), "marks": marks}
 
 
 def _trrs_breakout() -> Footprint:
     """A red TRRS 3.5 mm jack breakout board, standing on a 1 × 4 header with its pins down into the board.
 
     Pads, in a row from pad "sleeve": sleeve, ring2, ring1, tip. The board is 12 × 17 mm. The header is centered
-    across the 12 mm width, with its pin row 1.27 mm in from one 12 mm end. The jack sits at the other end."""
+    across the 12 mm width, with its pin row 1.27 mm in from one 12 mm end. The jack sits at the other end, with its
+    barrel across the board, parallel to the header row. The plug goes in from the 17 mm edge on the sleeve side,
+    at the end away from the header. The jack is 6 mm wide, and its far side is about 1.5 mm in from the far end.
+    The jack runs about the width of the board, and its opening stands about 1 mm past the edge. The 1.5 mm and the
+    length are estimates from photos, not measurements."""
     pitch = 2.54
     pads = tuple(Pad(n, i * pitch, 0.0, 1.7, 1.7, 1.0) for i, n in enumerate(("sleeve", "ring2", "ring1", "tip")))
     x0 = (3 * pitch - 12.0) / 2
-    return Footprint("TRRS breakout", pads, (x0, -1.27, x0 + 12.0, -1.27 + 17.0), "through-hole", height=16.0)
+    far = 15.73
+    # The jack: from 1 mm past the sleeve-side edge across to 1 mm short of the other edge, 6 mm wide, 1.5 mm in
+    # from the far end.
+    jack = _rect(x0 - 1.0, far - 7.5, x0 + 11.0, far - 1.5)
+    return Footprint(
+        "TRRS breakout",
+        pads,
+        (x0, -1.27, x0 + 12.0, 15.73),
+        "through-hole",
+        height=16.0,
+        **_boxed(x0, -1.27, 12.0, 17.0, jack),
+    )
 
 
 def _smartcool_jack() -> Footprint:
@@ -87,12 +113,21 @@ def _smartcool_jack() -> Footprint:
 
     Header pins 1 to 5: sleeve, ring, ring switch (R′), tip switch (T′), tip. The board is 25 × 16 mm. The header
     runs along one 16 mm side, pin 1 3.52 mm from the end, pins 2.54 mm apart. The pin column is about 2 mm in from
-    that side: the 2 mm is an estimate, not a measurement."""
+    that side: the 2 mm is an estimate, not a measurement. The jack's opening is drawn at the far 16 mm side, also an
+    estimate."""
     pitch = 2.54
     pads = tuple(Pad(str(i + 1), i * pitch, 0.0, 1.7, 1.7, 1.0) for i in range(5))
     aliases = {"sleeve": "1", "ring": "2", "ring_sw": "3", "tip_sw": "4", "tip": "5"}
+    x0, y0 = -3.52, -2.0
+    jack = _rect(x0 + 5.0, y0 + 13.0, x0 + 11.0, y0 + 26.0)
     return Footprint(
-        "SmartCool jack", pads, (-3.52, -2.0, -3.52 + 16.0, -2.0 + 25.0), "through-hole", height=16.0, aliases=aliases
+        "SmartCool jack",
+        pads,
+        (x0, y0, x0 + 16.0, y0 + 25.0),
+        "through-hole",
+        height=16.0,
+        aliases=aliases,
+        **_boxed(x0, y0, 16.0, 25.0, jack),
     )
 
 

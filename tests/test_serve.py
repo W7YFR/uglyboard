@@ -432,3 +432,28 @@ def test_the_banner_gets_layout_problems_but_not_work_still_to_do(server, projec
     while time.monotonic() < deadline and server.state.problems:
         time.sleep(0.05)
     assert server.state.problems == []
+
+
+def test_an_edit_made_while_the_server_starts_is_rebuilt(project, monkeypatch):
+    """The watch thread starts late on purpose, after the edit, so every run meets the race. The edit is still
+    seen and rebuilt."""
+    from uglyboard import serve
+
+    late = serve.watch
+
+    def slow_watch(*args):
+        time.sleep(0.1)
+        late(*args)
+
+    monkeypatch.setattr(serve, "watch", slow_watch)
+    netlist = project / "netlist.toml"
+    for n in range(10):
+        s = Server(project, project / "out", port=0, log=lambda line: None, poll=0.01)
+        seen = threading.Event()
+        s.state.rebuild = lambda changed, seen=seen: seen.set() if "netlist.toml" in changed else None
+        s.start(build_first=False)
+        try:
+            netlist.write_text(netlist.read_text() + f"# edit {n}\n")
+            assert seen.wait(3), f"run {n}: the edit made as the server started was never rebuilt"
+        finally:
+            s.close()

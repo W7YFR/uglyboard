@@ -35,6 +35,19 @@ def test_xiao_is_built_in():
     assert five.x - d0.x == pytest.approx(15.24)
 
 
+def test_the_trrs_jack_opens_on_the_long_edge_by_pad_sleeve_at_the_far_end():
+    """Seen from the top with the header on the left and pad "sleeve" at the top, the plug goes in at the top
+    right. The pads run along x from pad "sleeve" at x = 0, and the board's long edge on that side is at x = -2.19."""
+    fp = Library(offline=True).get("trrs-breakout")
+    (jack,) = fp.marks
+    xs = [x for x, _ in jack]
+    ys = [y for _, y in jack]
+    assert min(xs) == pytest.approx(-3.19)  # the opening, 1 mm past the long edge on the sleeve side
+    assert max(xs) < 9.81  # the jack stops short of the other long edge
+    assert min(ys) > 7 and max(ys) == pytest.approx(14.23)  # at the far end, 1.5 mm in from it at y = 15.73
+    assert max(ys) - min(ys) == pytest.approx(6.0)  # the jack is 6 mm wide
+
+
 def test_cache_holds_kicad_footprints_and_aliases_apply(library):
     fp = library.get("do35-0.3in")
     assert fp.pad_names == {"1", "2"}

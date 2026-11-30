@@ -61,3 +61,45 @@ def test_smd_footprint():
 def test_not_a_footprint():
     with pytest.raises(SexprError):
         read_footprint("(kicad_pcb (version 1))")
+
+
+# ---- body shapes ------------------------------------------------------------------ #
+
+
+def mod(*lines: str) -> str:
+    return '(footprint "X"\n  (attr through_hole)\n' + "\n".join(f"  {x}" for x in lines) + "\n)\n"
+
+
+def test_a_round_body_stays_a_circle():
+    fp = read_footprint(mod('(fp_circle (center 3.8 0) (end 9.8 0) (layer "F.Fab"))',
+                            '(fp_circle (center 3.8 0) (end 4.8 0) (layer "F.Fab"))'))  # fmt: skip
+    assert fp.shape.circle == pytest.approx((3.8, 0, 6.0))
+    assert len(fp.marks) == 1  # the small circle inside, a mark
+
+
+def test_leads_are_left_out_of_a_body():
+    """An axial resistor: a box on the fab layer, and a line to each pad, which is a lead."""
+    fp = read_footprint(mod('(fp_rect (start 1.93 -1.25) (end 8.23 1.25) (layer "F.Fab"))',
+                            '(fp_line (start 0 0) (end 1.93 0) (layer "F.Fab"))',
+                            '(fp_line (start 10.16 0) (end 8.23 0) (layer "F.Fab"))'))  # fmt: skip
+    assert fp.shape.box() == (1.93, -1.25, 8.23, 1.25) and fp.marks == ()
+
+
+def test_a_band_inside_a_body_is_a_mark():
+    """A diode: its band is lines across the box, near pin 1."""
+    fp = read_footprint(mod('(fp_rect (start 1.81 -1) (end 5.81 1) (layer "F.Fab"))',
+                            '(fp_line (start 0 0) (end 1.81 0) (layer "F.Fab"))',
+                            '(fp_line (start 2.41 -1) (end 2.41 1) (layer "F.Fab"))'))  # fmt: skip
+    assert fp.marks == (((2.41, -1.0), (2.41, 1.0)),)
+
+
+def test_lines_and_arcs_that_close_make_the_outline():
+    """A TO-92: a flat side, and two arcs around the round side. Their ends meet within 0.02 mm, as KiCad draws."""
+    fp = read_footprint(mod(
+        '(fp_line (start -0.5 1.75) (end 3 1.75) (layer "F.Fab"))',
+        '(fp_arc (start -0.483625 1.753625) (mid -1.021221 -0.949055) (end 1.27 -2.48) (layer "F.Fab"))',
+        '(fp_arc (start 1.27 -2.48) (mid 3.561221 -0.949055) (end 3.023625 1.753625) (layer "F.Fab"))',
+    ))  # fmt: skip
+    x0, y0, x1, y1 = fp.shape.box()
+    assert y1 == pytest.approx(1.7536, abs=0.01) and y0 == pytest.approx(-2.48, abs=0.01)  # flat at the bottom
+    assert x0 == pytest.approx(-1.21, abs=0.02) and len(fp.shape.points) > 8 and fp.marks == ()

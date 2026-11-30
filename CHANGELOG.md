@@ -7,6 +7,47 @@ release carries them.
 
 ## Unreleased
 
+### Added
+
+- `uglyboard serve` has a layout editor at `/edit`. It works part by part: drag a part from the list onto the board, wire its connections, then place the next part. A line at the top says what to do next.
+- The editor's parts list marks **Next** the part that connects most to the placed parts, and shows each part's connections to them. **By sheet** groups the list under the schematic sheets. A selected part lists the parts not placed yet that connect to it.
+- A part in hand shows where its pins land and dashed lines to the pins they connect to.
+- The editor has a **Wire** tool for bare or insulated wire, and a **Solder** tool that joins neighboring holes. Both work on the side in view. A wire that starts at a part's pin can be the pin's own leg. Drag a wire's corner to move it, or its middle to add a corner.
+- The editor has zoom, **Fit**, panning, **View connections**, and an eye to hide each part. It shows each part's value and footprint, and each pin's net, under the pointer.
+- **Clear the board** takes every part off the board and removes every wire and solder. It asks first, and Undo brings it back.
+- The editor has **Undo** and **Redo**, and a view from the top and from the bottom. In the bottom view, the arrow keys and **Turn** go the way they look on screen.
+- When `layout.json` changes on disk, the open editor loads it. The file on disk wins over a change the editor has not saved yet. The editor refuses to change a `layout.json` of the wrong shape, and says what is wrong.
+- A save that fails is tried again, and the editor page asks before it closes on a change not saved.
+- A part's legs move, turn and flip with it. A locked leg stays where it is.
+- **Remove board** asks first when the board has parts, wires or blobs on it.
+- With no `layout.json`, the editor starts one on the board you pick.
+- The schematics page, the layout page and the page list link to the editor while `uglyboard serve` shows them.
+- An axial resistor or diode can give both ends in `layout.json`, with `to`. One hole apart it stands up, on the pin `stand` names. Farther apart it lies flat, at any angle. `P` in the editor switches between them.
+- An off-board part's leads can each land on their own hole, with `lands`.
+- `body` in `netlist.toml` gives a part its own body, a circle or a box in mm.
+- `uglyboard check` reports a body on a wire or solder on its own side, a body over a hole a flying lead lands at, and a resistor's leads too close to lie flat. It also reports `to`, `stand` or `rotate` where they would do nothing.
+- `out/layout-report.json` has each board's holes, and each part's pins, outline and marks in every pose.
+- `uglyboard serve` sends an ETag with each file. A write that sends `If-Match` is made only while the file still matches, and gets a 412 when it changed.
+
+### Changed
+
+- Parts show their real outline from the footprint, a square on pin 1, and the mark that shows which way they face, such as a diode's band. Overlaps are checked against the real outline.
+- Wires run from hole to hole at any angle. A bare wire joins every pad it passes near, and passing near a pad of another net is a short. Bare wires, legs and bridges that cross between holes join too.
+- Both sides of a board follow the same rules for wires and solder.
+- An off-board part sits in a row below the board, with a lead to the hole it lands at, in place of a label over the holes.
+- Bare wire and legs are silver, and solder is grey, in every theme. The new colors are `bare` and `bare_outline`.
+- Each drop-down's arrow sits clear of the right edge, in the editor and on the layout page.
+
+### Fixed
+
+- An `out` setting that is not text, as `out = 3`, now says what to write, in place of a Python error.
+- `trrs-breakout` draws the jack across the board, with the plug opening on the long edge by pin `sleeve`. Before, the jack was turned a quarter turn.
+- `uglyboard serve` no longer misses a change saved while it starts.
+
+### Development
+
+- The layout editor's JavaScript tests in `tests/js` run under node, from pytest. CI checks that node is there.
+
 ## v0.5.0 — 2026-11-29
 
 ### Added

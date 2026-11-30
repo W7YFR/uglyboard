@@ -61,3 +61,9 @@ def test_console_script_runs():
     script = Path(sys.executable).parent / "uglyboard"
     done = subprocess.run([script, "--version"], capture_output=True, text=True, check=True)
     assert done.stdout.strip() == f"uglyboard {__version__}"
+
+
+def test_a_bad_out_setting_says_what_to_write(tmp_path, capsys):
+    (tmp_path / "pyproject.toml").write_text("[tool.uglyboard]\nout = 3\n")
+    assert cli.main(["build", str(tmp_path)]) == 1
+    assert 'out must be a folder name in quotes, as out = "out".' in capsys.readouterr().err
