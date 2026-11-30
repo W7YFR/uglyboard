@@ -20,6 +20,7 @@ class Sheet:
         self.wires = []
         self.dots = []
         self.anchors = []
+        self.refs = []  # the parts the drawing draws a symbol for, in order. A port that stands for a pin is not one.
 
     def _bb(self, x, y):
         self.minx = min(self.minx, x)
@@ -32,7 +33,13 @@ class Sheet:
 
     # ---- netlist anchors (no drawing)
     def anchor(self, point, pin=None, net=None):
-        """Say that `point` is part pin `pin` ("REF.pin") or on net `net`. For custom symbols."""
+        """Say that `point` is part pin `pin` ("REF.pin") or on net `net`. For custom symbols: the sheet then draws
+        the part."""
+        if pin and pin.split(".")[0] not in self.refs:
+            self.refs.append(pin.split(".")[0])
+        self._anchor(point, pin, net)
+
+    def _anchor(self, point, pin=None, net=None):
         if pin:
             self.anchors.append((point, "pin", pin))
         if net:
@@ -76,7 +83,7 @@ class Sheet:
 
     def port(self, x, y, label, side="left", pin=None, net=None):
         """Open circle terminal with a label on `side` (left/right/up/down)."""
-        self.anchor((x, y), pin=pin, net=net)
+        self._anchor((x, y), pin=pin, net=net)  # a port stands for a pin. The sheet does not draw the part.
         self._bb(x, y)
         self.raw(f'<circle class="{self.cls} o" cx="{x}" cy="{y}" r="3.5"/>')
         if side == "left":

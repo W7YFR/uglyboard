@@ -6,6 +6,10 @@ names another server, so a web page cannot reach it through a DNS name that poin
 It serves files inside the project folder, and no hidden files (a name that starts with a dot). It writes only the
 project's own data files, `layout.json` and `build.json`, at the top of the project folder.
 
+Each file it sends carries an ETag, a hash of its bytes. A missing data file has the tag MISSING. A write that sends
+If-Match is made only while the file still has that tag, so a page never writes over a change it has not seen. The
+server answers 412 when the file changed. A write without If-Match is made as it comes.
+
 A watcher polls the project's files. When one changes, it rebuilds in a separate process, so changes to any module
 `schematic.py` imports are picked up, then tells each open page over Server-Sent Events. Every HTML page it serves
 gets a small script that listens for that and reloads the page. The files on disk do not have the script.
@@ -14,6 +18,7 @@ gets a small script that listens for that and reloads the page. The files on dis
 from __future__ import annotations
 
 import errno
+import hashlib
 import html
 import json
 import mimetypes
@@ -27,6 +32,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from uglyboard import editor
+from uglyboard.project import ProjectError
+
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 PORT_TRIES = 100  # with no --port, the first free port from 8765 to 8864
@@ -38,6 +46,9 @@ MAX_WATCHED = 5000  # files. A folder with more is not a project.
 SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv"}
 BUILD_TIMEOUT = 60  # seconds
 PING = 15  # seconds between keep-alive comments on an event stream
+
+MISSING = '"missing"'  # the ETag of a data file that does not exist yet
+WRITE_LOCK = threading.Lock()  # one write at a time, so the If-Match check and the write cannot interleave
 
 PREFIX = "/__uglyboard/"
 SCRIPT_TAG = f'<script src="{PREFIX}reload.js"></script>'
@@ -105,6 +116,9 @@ RELOAD_JS = r"""// Added by uglyboard serve. Reloads this page when the project 
     try { hidden = sessionStorage.getItem(hiddenKey) === current.text; } catch (e) {}
     draw(hidden);
   }
+  // A page that links to the editor shows the link only when this server serves it.
+  var edit = document.getElementById("edit-link");
+  if (edit) edit.hidden = false;
   var events = new EventSource("/__uglyboard/events");
   events.addEventListener("built", function () {
     try { sessionStorage.setItem(key, String(window.scrollY)); } catch (e) {}
@@ -151,6 +165,14 @@ def writable_target(root: Path, url_path: str) -> Path | None:
     if target is None or target.parent != root or target.name not in WRITABLE:
         return None
     return target
+
+
+def etag(path: Path) -> str:
+    """The file's ETag: a hash of its bytes, or MISSING when there is no file."""
+    try:
+        return '"' + hashlib.sha256(path.read_bytes()).hexdigest()[:32] + '"'
+    except FileNotFoundError:
+        return MISSING
 
 
 def inject(html: str) -> str:
@@ -279,9 +301,11 @@ class State:
             self.hub.publish("problems", self.problems_event())
 
 
-def watch(state: State, stop: threading.Event, poll: float = POLL) -> None:
-    """Rebuild whenever a watched file changes, until `stop` is set."""
-    before = snapshot(state.root, state.out)
+def watch(state: State, stop: threading.Event, poll: float = POLL, before: dict | None = None) -> None:
+    """Rebuild whenever a watched file changes, until `stop` is set. `before` is the snapshot to compare with first.
+    The caller takes it before the first build, so a change made while the server starts is seen."""
+    if before is None:
+        before = snapshot(state.root, state.out)
     while not stop.wait(poll):
         now = snapshot(state.root, state.out)
         if now == before:
@@ -320,9 +344,13 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         return origin is None or origin in (f"http://{HOST}:{port}", f"http://localhost:{port}")
 
-    def _send(self, status: int, body: bytes | str = b"", kind: str = "text/plain; charset=utf-8") -> None:
+    def _send(
+        self, status: int, body: bytes | str = b"", kind: str = "text/plain; charset=utf-8", tag: str | None = None
+    ) -> None:
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(status)
+        if tag:
+            self.send_header("ETag", tag)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -349,11 +377,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.OK, RELOAD_JS, "text/javascript; charset=utf-8")
         if path == f"{PREFIX}events":
             return self._events()
+        if path == editor.PATH:
+            # The editor follows the builds itself, so it gets no reload script.
+            try:
+                html = editor.page(self.state.root)
+            except ProjectError as e:
+                return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, f"The editor cannot open. {e}\n")
+            return self._send(HTTPStatus.OK, html, "text/html; charset=utf-8")
         if path == "/":
             return self._index()
         target = resolve_inside(self.state.root, path)
         if target is None:
             return self._refuse(HTTPStatus.NOT_FOUND, "Not found.")
+        if not target.exists() and writable_target(self.state.root, path):
+            # A data file not written yet. Its tag lets a page create it with If-Match.
+            return self._send(HTTPStatus.NOT_FOUND, "Not found.\n", tag=MISSING)
         if target.is_dir():
             index = target / "index.html"
             if not index.is_file():
@@ -365,11 +403,12 @@ class Handler(BaseHTTPRequestHandler):
         if target.suffix in (".md", ".toml", ".py"):
             kind = "text/plain"
         data = target.read_bytes()
+        tag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
         if kind == "text/html":
             data = inject(data.decode("utf-8", errors="replace")).encode("utf-8")
         if kind.startswith("text/") or kind in ("application/json", "image/svg+xml", "text/javascript"):
             kind += "; charset=utf-8"
-        self._send(HTTPStatus.OK, data, kind)
+        self._send(HTTPStatus.OK, data, kind, tag)
 
     def _index(self):
         """Send the browser to the schematics page when it is the only page, or list the pages the build made."""
@@ -391,6 +430,7 @@ class Handler(BaseHTTPRequestHandler):
             "<!doctype html><meta charset='utf-8'><title>uglyboard</title>"
             "<body style='font:15px/1.5 system-ui,sans-serif;margin:2rem'>"
             "<h1>uglyboard</h1>"
+            f'<p><a href="{editor.PATH}">Edit the layout</a></p>'
             + (f"<ul>{items}</ul>" if items else "<p>The build has made no pages yet.</p>")
             + "</body>"
         )
@@ -451,10 +491,18 @@ class Handler(BaseHTTPRequestHandler):
             json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             return self._refuse(HTTPStatus.BAD_REQUEST, f"{target.name} must be JSON: {e}.")
-        tmp = target.with_name(f".{target.name}.part")
-        tmp.write_bytes(body)
-        tmp.replace(target)
-        self._send(HTTPStatus.NO_CONTENT)
+        want = self.headers.get("If-Match")
+        with WRITE_LOCK:
+            if want is not None and want != etag(target):
+                return self._refuse(
+                    HTTPStatus.PRECONDITION_FAILED,
+                    f"{target.name} changed on disk after this page read it. Nothing was written.",
+                )
+            tmp = target.with_name(f".{target.name}.part")
+            tmp.write_bytes(body)
+            tmp.replace(target)
+            tag = etag(target)
+        self._send(HTTPStatus.NO_CONTENT, tag=tag)
 
     def _not_allowed(self):
         self._refuse(HTTPStatus.METHOD_NOT_ALLOWED, "The server reads with GET and writes with PUT.")
@@ -483,13 +531,14 @@ class Server:
         return f"http://{HOST}:{self.port}/"
 
     def start(self, build_first: bool = True) -> None:
+        before = snapshot(self.state.root, self.state.out)
         if build_first:
             ok = self.state.build_and_check(offline=False)
             if not ok:
                 self.state.log_problems("The first build found problems:")
             elif self.state.problems:
                 self.state.log_problems("uglyboard check found problems:")
-        for target in (lambda: self.http.serve_forever(0.1), lambda: watch(self.state, self.stop, self.poll)):
+        for target in (lambda: self.http.serve_forever(0.1), lambda: watch(self.state, self.stop, self.poll, before)):
             t = threading.Thread(target=target, daemon=True)
             t.start()
             self.threads.append(t)

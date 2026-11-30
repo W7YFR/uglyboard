@@ -1,4 +1,4 @@
-"""The layout as SVG: the top view, and the bottom view (the side you solder), mirrored.
+"""The layout as SVG: the top view, and the bottom view, mirrored.
 
 Each board is drawn at its size in mm, scaled up. Boards sit side by side in the order of layout.json. In the
 bottom view each board is mirrored left to right on its own, so it reads as the board turned over.
@@ -75,13 +75,16 @@ RULES = f"""
 .chip-t{{fill:var(--chip-text);font-size:11px;font-weight:600}}
 .offb{{fill:var(--offb);stroke:var(--offb-text);stroke-width:1.2}}
 .offb-t{{fill:var(--offb-text);font-size:11px;font-weight:600}}
+.fly{{fill:none;stroke:var(--offb-text);stroke-width:1.5;stroke-dasharray:1 3;stroke-linecap:round}}
+.mark{{fill:none;stroke:var(--body-edge);stroke-width:1.2;stroke-linejoin:round}}
+.pin1{{fill:var(--lead);stroke:var(--lead-outline);stroke-width:1}}
 .tr{{fill:none;stroke-linecap:round;stroke-linejoin:round}}
-{_line_css("bare", "wire", "wire_outline")}
-{_line_css("leg", "wire", "wire_outline")}
+{_line_css("bare", "bare", "bare_outline")}
+{_line_css("leg", "bare", "bare_outline")}
 {_line_css("insulated", "wire", "wire_outline")}
 .core{{stroke:var(--wire-outline);stroke-width:1.6}}
 {_line_css("jumper", "wire", "wire_outline")}
-{_line_css("bridge", "wire", "wire_outline")}
+{_line_css("bridge", "blob", "blob_edge")}
 .blob{{fill:var(--blob);stroke:var(--blob-edge);stroke-width:1}}
 {_line_css("rat", "rat", "rat_outline")}
 .rat,.rat-o{{fill:none;stroke-linecap:round}}
@@ -116,6 +119,9 @@ def extent(lay: Layout, board, view: str) -> tuple[float, float, float, float]:
     """(left, top, right, bottom) in mm around a board and every part body on it, in this view, from the board's
     top-left corner. A part can hang over the edge, as a jack board does."""
     left, top, right, bottom = 0.0, 0.0, board.width, board.height
+    rows = tray(lay, board)
+    if rows:
+        bottom = max(bottom, max(y for _, y in rows.values()) + 4)
     for part in lay.parts.values():
         if part.board == board.id and part.body:
             x0, y0, x1, y1 = part.body
@@ -145,6 +151,28 @@ def svg(lay: Layout, report: Report, view: str, theme: themes.Theme | None = Non
         + "".join(parts)
         + "</svg>"
     )
+
+
+TRAY = 8.0  # mm below a board, or below the lowest body that hangs off it, to its row of off-board parts
+
+
+def tray(lay: Layout, board) -> dict[str, tuple[float, float]]:
+    """Where each off-board part's box sits, in a row below the board and below any body that hangs off it: its
+    middle, mm, top view. The editor has the same row."""
+    low = max([board.height] + [p.shape.box()[3] for p in lay.parts.values() if p.board == board.id and p.shape])
+    out, x = {}, board.first_hole[0]
+    for part in sorted(lay.parts.values(), key=lambda p: p.ref):
+        if part.board == board.id and part.offboard:
+            w = (len(part.ref) * 6.8 + 14) / SCALE
+            out[part.ref] = (x + w / 2, low + TRAY)
+            x += w + 2
+    return out
+
+
+def wire_class(t) -> str:
+    """A wire's color, as its CSS class. It comes from here only, so a color per net or per wire can be added in one
+    place. The editor has the same function, wireClass."""
+    return t.type
 
 
 def _board(lay: Layout, report: Report, board, view: str, x0: float, y0: float) -> str:
@@ -218,52 +246,57 @@ def _board(lay: Layout, report: Report, board, view: str, x0: float, y0: float) 
                         f'<line class="tr bridge-o" {seg}/><line class="tr bridge" {seg}/></g>'
                     )
 
+    boxes = tray(lay, board)
     for part in sorted(lay.parts.values(), key=lambda p: p.ref):
         if part.board != board.id:
             continue
         if part.offboard:
+            # Off the board: a box in the row below it, and a flying lead to the hole each pin lands at.
+            bx, by = at(*boxes[part.ref])
             for q in part.pins:
                 hx, hy = hole_at(*q.node[1:])
-                s = 0.9 * board.pitch * SCALE
-                out.append(
-                    f'<rect class="offb" x="{hx - s / 2:.1f}" y="{hy - s / 2:.1f}" width="{s:.1f}" '
-                    f'height="{s:.1f}" rx="2"/>'
-                )
-            # The name goes beside the pads, toward the middle of the board, so it stays clear of the hole names
-            # along the edges.
-            spots = [hole_at(*q.node[1:]) for q in part.pins] or [hole_at(*part.at)]
-            xs, hy = [s[0] for s in spots], spots[0][1] + 3.5
-            middle = (hole_at(0, 0)[0] + hole_at(board.cols - 1, 0)[0]) / 2
-            gap = 0.7 * board.pitch * SCALE
-            if sum(xs) / len(xs) > middle:
-                x, anchor = min(xs) - gap, "end"
-            else:
-                x, anchor = max(xs) + gap, "start"
-            names.append(chip(x, hy - 3.5, f"{part.ref} (off the board)", anchor, "offb"))
+                out.append(f'<line class="fly" x1="{bx:.1f}" y1="{by:.1f}" x2="{hx:.1f}" y2="{hy:.1f}"/>')
+                tag = part.ref if len(part.pins) == 1 else f"{part.ref} {q.pin}"
+                # The tag goes beside the hole, toward the middle of the board, clear of the hole names on the edges.
+                step = 0.5 * board.pitch * SCALE
+                left = hx < (hole_at(0, 0)[0] + hole_at(board.cols - 1, 0)[0]) / 2
+                names.append(chip(hx + step if left else hx - step, hy - step, tag, "start" if left else "end", "offb"))
+            names.append(chip(bx, by, part.ref, "middle", "offb"))
             continue
-        box = None
-        if part.body:
-            (x1, y1), (x2, y2) = at(part.body[0], part.body[1]), at(part.body[2], part.body[3])
+        middle = None
+        if part.shape:
             cls = "body" if part.side == view else "ghost"
-            box_attrs = (
-                f'x="{min(x1, x2):.1f}" y="{min(y1, y2):.1f}" '
-                f'width="{abs(x2 - x1):.1f}" height="{abs(y2 - y1):.1f}" rx="3"'
-            )
+            outline = _shape(part.shape, at)
             # The outline first, under the edge, so the edge reads on the board, on a pad and on the page.
-            out.append(f'<rect class="{cls}-o" {box_attrs}/><rect class="{cls}" {box_attrs}/>')
-            box = ((x1 + x2) / 2, (y1 + y2) / 2)
-        for q in part.pins:
+            out.append(outline.format(cls=f"{cls}-o") + outline.format(cls=cls))
+            if part.side == view:
+                for m in part.marks:
+                    pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in (at(*p) for p in m))
+                    out.append(f'<polyline class="mark" points="{pts}"/>')
+            # The name in the middle of the body, or above a body too small to hold it, so its marks still show.
+            left, top, right, bottom = part.shape.box()
+            small = (bottom - top) * SCALE < 28 or (right - left) * SCALE < len(part.ref) * 6.8 + 16
+            middle = at((left + right) / 2, top) if small else at((left + right) / 2, (top + bottom) / 2)
+            if small:
+                middle = (middle[0], middle[1] - 11)
+        for i, q in enumerate(part.pins):
             hx, hy = hole_at(*q.node[1:])
-            out.append(f'<circle class="lead" cx="{hx:.1f}" cy="{hy:.1f}" r="{hr * 0.9:.1f}"/>')
-        if box and part.side == view:
-            names.append(chip(box[0], box[1], part.ref, "middle"))
+            if q.pin == "1" or (i == 0 and not any(p.pin == "1" for p in part.pins)):
+                s1 = hr * 1.8
+                box = f'x="{hx - s1 / 2:.1f}" y="{hy - s1 / 2:.1f}" width="{s1:.1f}" height="{s1:.1f}"'
+                out.append(f'<rect class="pin1" {box}/>')
+            else:
+                out.append(f'<circle class="lead" cx="{hx:.1f}" cy="{hy:.1f}" r="{hr * 0.9:.1f}"/>')
+        if middle and part.side == view:
+            names.append(chip(middle[0], middle[1], part.ref, "middle"))
 
     for t in lay.traces:
         if t.board != board.id:
             continue
         pts = " ".join(f"{p[0]:.1f},{p[1]:.1f}" for p in (hole_at(*h) for h in t.path))
         group = "<g>" if t.side == view else '<g class="other">'
-        drawn = f'<polyline class="tr {t.type}-o" points="{pts}"/><polyline class="tr {t.type}" points="{pts}"/>'
+        kind = wire_class(t)
+        drawn = f'<polyline class="tr {kind}-o" points="{pts}"/><polyline class="tr {kind}" points="{pts}"/>'
         if t.type == "insulated":  # a dark core, so insulated wire reads as a sleeve, not by its color alone
             drawn += f'<polyline class="tr core" points="{pts}"/>'
         out.append(f"{group}{drawn}</g>")
@@ -274,6 +307,15 @@ def _board(lay: Layout, report: Report, board, view: str, x0: float, y0: float) 
             seg = f'x1="{ax:.1f}" y1="{ay:.1f}" x2="{cx:.1f}" y2="{cy:.1f}"'
             out.append(f'<line class="rat-o" {seg}/><line class="rat" {seg}/>')
     return "".join(out + names)  # the names last, on top of every wire and outline
+
+
+def _shape(shape, at) -> str:
+    """A body outline as SVG, with {cls} left for its class. `at` takes mm on the board to px."""
+    if shape.circle is not None:
+        cx, cy = at(shape.circle[0], shape.circle[1])
+        return f'<circle class="{{cls}}" cx="{cx:.1f}" cy="{cy:.1f}" r="{shape.circle[2] * SCALE:.1f}"/>'
+    pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in (at(*p) for p in shape.points))
+    return f'<polygon class="{{cls}}" points="{pts}"/>'
 
 
 # The colors of layout.html around the views, light and dark.
@@ -328,6 +370,11 @@ details ul {{ margin: 4px 0 8px; }}
 .colors {{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }}
 select, button, input {{ font: inherit; color: var(--ink); background: var(--plate); border: 1px solid var(--ink-2);
   border-radius: 4px; padding: 4px 8px; }}
+/* The chevron is drawn here, 10px in from the right edge, so it never sits on the edge. */
+select {{ appearance: none; -webkit-appearance: none; padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; }}
 :focus-visible {{ outline: 3px solid var(--new); outline-offset: 2px; }}
 .groups {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }}
 fieldset {{ border: 1px solid var(--rule); border-radius: 4px; margin: 0; padding: 8px 12px; }}
@@ -357,7 +404,7 @@ pre {{ background: var(--paper); border: 1px solid var(--rule); border-radius: 4
   </div>
   <section id="top"><h2>From the top</h2><div class="scroll">{top}</div></section>
   {custom}
-  <section id="bottom"><h2>From the bottom, the side you solder (mirrored)</h2>
+  <section id="bottom"><h2>From the bottom (mirrored)</h2>
     <div class="scroll">{bottom}</div></section>
   {problems}
   {todo}
@@ -403,8 +450,11 @@ def _custom() -> str:
     return CUSTOM.format(groups="".join(groups))
 
 
-def _theme_data(theme: themes.Theme) -> str:
+def theme_data(theme: themes.Theme, store_as: str | None = None) -> str:
+    """The data the theme picker reads, as JSON for a script tag. `store_as` is the path of the layout page whose
+    remembered choice to share, for a page at another path."""
     data = {
+        "storeAs": store_as,
         "start": "project" if theme.changes else theme.name,
         "project": {"light": theme.light, "dark": theme.dark, "opacity": theme.opacity, "base": theme.name},
         "themes": themes.THEMES,
@@ -414,19 +464,30 @@ def _theme_data(theme: themes.Theme) -> str:
         "pairs": themes.PAIRS,
         "needs": themes.NEEDS,
     }
-    return json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
+    return script_json(data)
 
 
-def page(lay: Layout, report: Report, title: str, schematics: bool, theme: themes.Theme | None = None) -> str:
-    """layout.html: both views, then the layout's problems, then its work still to do, by net and hole name. A
-    picker above the views switches the board's colors, and a Custom panel sets each one."""
-    theme = theme or themes.theme()
+def script_json(data) -> str:
+    """JSON to put inside a <script> tag. Every < is escaped, so no value can end the tag or start a comment."""
+    return json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def picker_options(theme: themes.Theme) -> str:
+    """The theme picker's options: the project's own colors when it has any, each theme, and Custom."""
     options = (
         "".join(f'<option value="{k}">{esc(t["title"])}</option>' for k, t in themes.THEMES.items())
         + '<option value="custom">Custom</option>'
     )
     if theme.changes:
         options = '<option value="project">This project\'s colors</option>' + options
+    return options
+
+
+def page(lay: Layout, report: Report, title: str, schematics: bool, theme: themes.Theme | None = None) -> str:
+    """layout.html: both views, then the layout's problems, then its work still to do, by net and hole name. A
+    picker above the views switches the board's colors, and a Custom panel sets each one."""
+    theme = theme or themes.theme()
+    options = picker_options(theme)
     notice = ""
     low = theme.low()
     if low:
@@ -436,7 +497,9 @@ def page(lay: Layout, report: Report, title: str, schematics: bool, theme: theme
             f"{len(low)} place{'' if len(low) == 1 else 's'}</h2>"
             f"<p>These colors come from pyproject.toml.</p><ul>{items}</ul></section>"
         )
-    links = '<a href="#top">Top</a><a href="#bottom">Bottom</a>'
+    links = (
+        '<a href="#top">Top</a><a href="#bottom">Bottom</a><a id="edit-link" href="/edit" hidden>Edit the layout</a>'
+    )
     if report.problems:
         items = "".join(f"<li>{esc(f'{p.item}: {p.message}')}</li>" for p in report.problems)
         problems = (
@@ -474,6 +537,6 @@ def page(lay: Layout, report: Report, title: str, schematics: bool, theme: theme
         notice=notice,
         options=options,
         custom=_custom(),
-        data=_theme_data(theme),
+        data=theme_data(theme),
         script=files("uglyboard").joinpath("templates/layout.js").read_text(encoding="utf-8"),
     )

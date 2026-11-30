@@ -10,7 +10,7 @@ from pathlib import Path
 
 from uglyboard import __version__
 from uglyboard.footprints import Library
-from uglyboard.project import Project, build, check_all
+from uglyboard.project import Project, ProjectError, build, check_all
 from uglyboard.serve import DEFAULT_PORT, PORT_TRIES, PortsInUse, open_server
 
 COMMANDS = {
@@ -68,7 +68,11 @@ def main(argv: list[str] | None = None) -> int:
     if not Path(args.project).is_dir():
         print(f"{args.project} is not a folder.", file=sys.stderr)
         return 1
-    project = Project.at(args.project)
+    try:
+        project = Project.at(args.project)
+    except ProjectError as e:
+        print(e, file=sys.stderr)
+        return 1
 
     if args.command == "serve":
         return _serve(project, args.port, args.open)
@@ -140,6 +144,7 @@ def _serve(project: Project, port: int | None, open_browser: bool) -> int:
     server.start()
     print(f"Serving {_shown(project.root)} at {server.url}", flush=True)
     print("It rebuilds and reloads the pages when a project file changes. Press Ctrl-C to stop.", flush=True)
+    print(f"Edit the layout at {server.url.rstrip('/')}/edit", flush=True)
     if open_browser:
         webbrowser.open(server.url)
     try:

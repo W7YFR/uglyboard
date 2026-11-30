@@ -115,6 +115,9 @@ jobs:
 
       - run: uv run ruff check
       - run: uv run ruff format --check
+      # The layout editor's JavaScript tests run under node, which the
+      # runner image has.
+      - run: node --version
       - run: uv run pytest
 
       # The example project goes through the tool itself, as a user runs it.

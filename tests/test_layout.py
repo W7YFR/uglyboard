@@ -1,4 +1,5 @@
 import json
+import math
 import shutil
 
 import pytest
@@ -174,7 +175,7 @@ def test_a_part_that_cannot_be_placed_is_not_also_unplaced(layout_library):
     ("trace", "text"),
     [
         ({"type": "wire", "board": "A", "path": [[0, 0], [0, 1]]}, "type must be one of"),
-        ({"type": "bare", "board": "A", "path": [[0, 0], [1, 1]]}, "From hole A1 to hole B2 is not a straight run."),
+        ({"type": "bare", "board": "A", "path": [[0, 0], [1, 1], [1, 1]]}, "The path has hole B2 twice in a row."),
         ({"type": "bare", "board": "A", "path": [[0, 0]]}, "path must be two or more holes"),
         ({"type": "bare", "board": "A", "path": [[0, 0], [0, 20]]}, "holes off board A: [0, 20]"),
         ({"type": "bridge", "board": "A", "path": [[0, 0], [2, 0]]}, "two holes next to each other"),
@@ -407,16 +408,19 @@ def test_a_part_over_the_edge_widens_the_drawing(layout_library):
 
 
 @pytest.mark.parametrize(("at", "side"), [([0, 7], "right"), ([10, 7], "left")])
-def test_off_board_names_point_into_the_board(layout_library, at, side):
+def test_an_off_board_part_sits_below_the_board_with_a_lead_to_its_hole(layout_library, at, side):
     lay, _, report = run(parts={"J1": {"board": "A", "offboard": True, "at": at}}, library=layout_library)
     top = render.svg(lay, report, "top")
-
-    def x_after(marker):
-        i = top.index(marker)
-        return float(top[i:].split('x="', 1)[1].split('"', 1)[0])
-
-    pad, name = x_after('<rect class="offb"'), x_after('<text class="offb-t"')
-    assert (name > pad) if side == "right" else (name < pad)
+    board = lay.boards["A"]
+    leads = top.count('<line class="fly"')
+    assert leads == 2  # one per pin, from the box below the board to the hole the pin lands at
+    box_y = float(top.split('<text class="offb-t"')[-1].split('y="', 1)[1].split('"', 1)[0])
+    assert box_y > (render.MARGIN + 6 + board.height) * render.SCALE  # the box is below the board's edge
+    tag = top.split('<text class="offb-t"')[1]
+    assert ">J1 a</text>" in tag
+    hole_x = (render.MARGIN + board.xy(at)[0]) * render.SCALE
+    tag_x = float(tag.split('x="', 1)[1].split('"', 1)[0])
+    assert (tag_x > hole_x) if side == "right" else (tag_x < hole_x)  # toward the middle of the board
 
 
 def test_names_sit_on_opaque_chips_drawn_last(layout_library):
@@ -456,7 +460,7 @@ def test_the_layout_page(tmp_path, library):
     project = Project.at(root)
     build(project, library)
     html = (project.out / "layout.html").read_text()
-    assert html.count("<svg") == 2 and "From the top" in html and "the side you solder" in html
+    assert html.count("<svg") == 2 and "From the top" in html and "From the bottom (mirrored)" in html
     # The views come first, then the lists. Nothing here is a problem, only work still to do.
     assert html.index("<svg") < html.index("The layout has no problems.") < html.index("Still to wire (")
     assert 'id="problems"' not in html
@@ -537,3 +541,354 @@ def test_a_short_still_fails(project_with_layout, capsys):
     assert cli.main(["check", "--offline", root]) == 1
     out = capsys.readouterr()
     assert any("That is a short." in line for line in out.out.splitlines())
+
+
+# ---- wires at any angle ------------------------------------------------------- #
+
+# A bare wire from R1 pin 2 (net N2) at C7, 4 holes right and 1 down, to D11. It passes 0.62 mm from the holes 3
+# right and 1 down from its start, and 1.23 mm from the holes 2 right and 1 down. A pad on this board reaches
+# 0.9 mm, and the wire 0.3 mm, so a wire touches a pad 1.2 mm away or nearer.
+SLANT = {"type": "bare", "board": "A", "path": [[6, 2], [10, 3]]}
+
+
+def test_a_shallow_slant_that_grazes_a_pad_of_another_net_is_a_short(layout_library):
+    parts = {"R1": {"board": "A", "at": [2, 2]}, "Q1": {"board": "A", "at": [9, 3], "rotate": 180}}  # Q1.E at D10
+    lay, _, report = run(parts=parts, traces=[SLANT], library=layout_library)
+    assert layout.touched_holes(lay.traces[0], lay.boards["A"]) == [(6, 2), (7, 2), (9, 3), (10, 3)]
+    assert any("Nets N2 and GND are joined here. That is a short." in m or "Nets GND and N2" in m
+               for m in messages(report.problems)), messages(report.problems)  # fmt: skip
+
+
+def test_a_shallow_slant_that_clears_a_pad_is_not_a_short(layout_library):
+    parts = {"R1": {"board": "A", "at": [2, 2]}, "Q1": {"board": "A", "at": [8, 3], "rotate": 180}}  # Q1.E at D9
+    lay, _, report = run(parts=parts, traces=[SLANT], library=layout_library)
+    assert (8, 3) not in layout.touched_holes(lay.traces[0], lay.boards["A"])
+    assert not any("short" in m for m in messages(report.problems)), messages(report.problems)
+
+
+def test_a_wire_bends_any_number_of_times(layout_library):
+    trace = {"type": "insulated", "board": "A", "path": [[0, 0], [3, 1], [4, 4], [1, 6]]}
+    _, problems, _ = run(parts={}, traces=[trace], library=layout_library)
+    assert problems == []
+
+
+# ---- both sides alike --------------------------------------------------------- #
+
+
+def test_a_blob_on_the_top_can_short_two_nets(layout_library):
+    board = dict(PERF, copper="both")
+    blob = {"board": "A", "side": "top", "holes": [[2, 5], [3, 5]]}  # Q1.E (GND) and Q1.B (N1)
+    _, _, report = run(blobs=[blob], boards=[board], library=layout_library)
+    assert any("Nets GND and N1 are joined here. That is a short." in m for m in messages(report.problems))
+
+
+def test_a_bare_wire_on_the_top_can_short_two_nets(layout_library):
+    board = dict(PERF, copper="both")
+    trace = {"type": "bare", "board": "A", "side": "top", "path": [[1, 5], [5, 5]]}  # over Q1's E, B and C
+    _, _, report = run(traces=[trace], boards=[board], library=layout_library)
+    assert any("Nets GND and N1 are joined here. That is a short." in m for m in messages(report.problems))
+
+
+@pytest.mark.parametrize("side", ["top", "bottom"])
+def test_a_body_on_a_wire_on_its_own_side(layout_library, side):
+    # Pins at C3 and C7 on either side: on the bottom, flipped over, pin 1 is the right one. The body is about C4 to C6.
+    parts = {"R1": {"board": "A", "at": [2, 2] if side == "top" else [6, 2], "side": side}}
+    other = "bottom" if side == "top" else "top"
+    under = {"type": "insulated", "board": "A", "side": side, "path": [[3, 0], [3, 4]]}
+    away = {"type": "insulated", "board": "A", "side": other, "path": [[4, 0], [4, 4]]}
+    to_pin = {
+        "type": "insulated",
+        "board": "A",
+        "side": side,
+        "path": [[5, 0], [5, 2], [6, 2]],
+    }  # the last hole to pin 2
+    _, _, report = run(parts=parts, traces=[under, away, to_pin], library=layout_library)
+    text = [m for m in messages(report.problems) if "sits on" in m]
+    assert text == [f"layout.json: part R1: The body of R1 on the {side} sits on an insulated wire near hole C4."]
+
+
+def test_a_long_run_under_a_body_to_its_own_pin_is_reported(layout_library):
+    parts = {"R1": {"board": "A", "at": [2, 2]}}
+    long_run = {"type": "insulated", "board": "A", "side": "top", "path": [[3, 2], [6, 2]]}  # under R1, to its pin 2
+    _, _, report = run(parts=parts, traces=[long_run], library=layout_library)
+    assert any("The body of R1 on the top sits on an insulated wire" in m for m in messages(report.problems))
+
+
+# ---- real body shapes ---------------------------------------------------------- #
+
+BUZZER = """(footprint "Buzzer_12x9.5RM7.6"
+  (attr through_hole)
+  (fp_circle (center 3.8 0) (end 9.8 0) (layer "F.Fab"))
+  (fp_circle (center 3.8 0) (end 4.8 0) (layer "F.Fab"))
+  (pad "1" thru_hole rect (at 0 0) (size 2 2) (drill 1) (layers "*.Cu"))
+  (pad "2" thru_hole circle (at 7.6 0) (size 2 2) (drill 1) (layers "*.Cu"))
+)
+"""
+
+
+def round_parts(library, extra, parts):
+    """A layout with a buzzer, measured as a 9.25 mm circle, and the test netlist's parts."""
+    from uglyboard.footprints import KICAD_TAG
+
+    path = library.cache / "kicad-footprints" / KICAD_TAG / "Buzzer_Beeper.pretty" / "Buzzer_12x9.5RM7.6.kicad_mod"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(BUZZER, encoding="utf-8")
+    netlist = dict(NETLIST, parts=[*NETLIST["parts"], {"ref": "BZ1", "value": "buzzer", **extra,
+                                                       "footprint": "Buzzer_Beeper:Buzzer_12x9.5RM7.6"}])  # fmt: skip
+    nl, problems = parse_netlist(netlist, "netlist.toml")
+    assert problems == []
+    data = {"version": 1, "boards": [PERF], "parts": parts}
+    lay, problems = layout.parse(data, nl, Pins(nl, library))
+    return lay, problems, layout.check_layout(lay, nl)
+
+
+def test_a_round_body_from_the_netlist_is_a_circle(layout_library):
+    lay, problems, _ = round_parts(layout_library, {"body": {"circle": 9.25}}, {"BZ1": {"board": "A", "at": [2, 3]}})
+    assert problems == []
+    board = lay.boards["A"]
+    x, y = board.xy((2, 3))
+    # Centered on the footprint's body, which keeps its place over the holes: pin 2 is at 7.6 mm, its hole at 7.62.
+    assert lay.parts["BZ1"].shape.circle == pytest.approx((x + 3.81, y, 4.625))
+    assert '<circle class="body"' in render.svg(lay, layout.Report(), "top")
+
+
+def test_a_part_in_the_corner_outside_a_round_body_is_no_overlap(layout_library):
+    # R1 stands at G6, 5.1 mm from the buzzer's center: inside a 12 mm square around it, outside the 9.25 mm circle.
+    parts = {"BZ1": {"board": "A", "at": [2, 3]}, "R1": {"board": "A", "at": [5, 5], "to": [6, 5]}}
+    _, _, report = round_parts(layout_library, {"body": {"circle": 9.25}}, parts)
+    assert not any("overlap" in m for m in messages(report.problems)), messages(report.problems)
+    _, _, report = round_parts(layout_library, {}, parts)  # KiCad's own 12 mm circle reaches it
+    assert any("R1 and BZ1 overlap" in m or "BZ1 and R1 overlap" in m for m in messages(report.problems))
+
+
+# ---- axial parts ----------------------------------------------------------------- #
+
+
+def placed_r1(layout_library, spec):
+    lay, problems, report = run(parts={"R1": {"board": "A", "at": [2, 2], **spec}}, library=layout_library)
+    return lay, messages(problems), report
+
+
+def test_an_axial_part_one_hole_apart_stands_up(layout_library):
+    lay, problems, _ = placed_r1(layout_library, {"to": [3, 2]})
+    assert problems == []
+    r1, board = lay.parts["R1"], lay.boards["A"]
+    assert [q.node for q in r1.pins] == [("A", 2, 2), ("A", 3, 2)] and r1.pose == "standing on pin 1"
+    assert r1.shape.circle == pytest.approx((*board.xy((2, 2)), 1.25))
+    lay, _, _ = placed_r1(layout_library, {"to": [3, 3], "stand": "2"})  # a diagonal neighbor, standing on pin 2
+    assert lay.parts["R1"].shape.circle == pytest.approx((*board.xy((3, 3)), 1.25))
+
+
+def test_an_axial_part_lies_flat_straight(layout_library):
+    lay, problems, _ = placed_r1(layout_library, {"to": [8, 2]})
+    r1, board = lay.parts["R1"], lay.boards["A"]
+    assert problems == [] and r1.pose == "flat, 6 holes"
+    x0, y0, x1, y1 = r1.shape.box()
+    middle = board.xy((5, 2))
+    assert (x0 + x1) / 2 == pytest.approx(middle[0]) and x1 - x0 == pytest.approx(6.3) and y1 - y0 == pytest.approx(2.5)
+
+
+def test_an_axial_part_lies_flat_at_an_angle(layout_library):
+    lay, problems, _ = placed_r1(layout_library, {"to": [5, 5]})
+    r1, board = lay.parts["R1"], lay.boards["A"]
+    assert problems == [] and r1.pose == "flat, 4.2 holes"
+    pts = r1.shape.points
+    cx, cy = sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4
+    mx, my = board.xy((3.5, 3.5))
+    assert (cx, cy) == pytest.approx((mx, my))
+    sides = sorted(round(math.dist(pts[i], pts[(i + 1) % 4]), 2) for i in range(4))
+    assert sides == [2.5, 2.5, 6.3, 6.3]
+
+
+def test_an_axial_part_too_short_to_lie_flat(layout_library):
+    _, problems, _ = placed_r1(layout_library, {"to": [4, 2]})
+    assert problems == [
+        "layout.json: part R1: R1's leads are 2 holes apart. "
+        "Lay it flat 4 holes or more apart, or stand it up 1 hole apart."
+    ]
+
+
+def test_an_axial_part_without_to_takes_its_footprint_as_before(layout_library):
+    lay, problems, _ = placed_r1(layout_library, {"rotate": 90})
+    assert problems == [] and [q.node for q in lay.parts["R1"].pins] == [("A", 2, 2), ("A", 2, 6)]
+
+
+def test_only_an_axial_part_takes_to(layout_library):
+    _, problems, _ = run(parts={"Q1": {"board": "A", "at": [2, 2], "to": [4, 2]}}, library=layout_library)
+    assert any("Only a resistor or a diode with leads can give both ends with to." in m for m in messages(problems))
+
+
+# ---- off-board parts ----------------------------------------------------------------- #
+
+
+def test_an_off_board_part_lands_each_lead_where_lands_says(layout_library):
+    parts = {"J1": {"board": "A", "offboard": True, "at": [0, 7], "lands": {"b": [5, 7]}}}
+    lay, problems, _ = run(parts=parts, library=layout_library)
+    assert problems == [] and [q.node for q in lay.parts["J1"].pins] == [("A", 0, 7), ("A", 5, 7)]
+    parts = {"J1": {"board": "A", "offboard": True, "at": [0, 7], "lands": {"c": [5, 7]}}}
+    _, problems, _ = run(parts=parts, library=layout_library)
+    assert "lands names pin c, and J1 has no such pin." in messages(problems)[0]
+
+
+def test_only_an_off_board_part_takes_lands(layout_library):
+    _, problems, _ = run(parts={"R1": {"board": "A", "at": [2, 2], "lands": {"2": [9, 2]}}}, library=layout_library)
+    assert "Only an off-board part takes lands" in messages(problems)[0]
+
+
+def test_every_part_is_drawn_over_its_own_holes(layout_library):
+    """Each part's name sits over the middle of its body, in the drawing, for every part, not only the first."""
+    lay, _, report = run(library=layout_library)
+    top = render.svg(lay, report, "top")
+    for ref in ("Q1", "R1", "R2", "SW1"):
+        x0, _, x1, _ = lay.parts[ref].shape.box()
+        x = float(top.split(f">{ref}</text>")[0].rsplit('x="', 1)[1].split('"', 1)[0])
+        assert x == pytest.approx((render.MARGIN + (x0 + x1) / 2) * render.SCALE, abs=0.2), ref
+
+
+# ---- wires that cross between holes ------------------------------------------------ #
+
+BOTH = dict(PERF, copper="both")
+CROSS_PARTS = {"R1": {"board": "A", "at": [2, 2]}, "Q1": {"board": "A", "at": [2, 5]}}  # R1.1 N1 at C3, Q1.E GND at F3
+
+
+@pytest.mark.parametrize("side", ["top", "bottom"])
+def test_bare_wires_of_two_nets_that_cross_between_holes_are_a_short(layout_library, side):
+    # From R1.1 (N1) down and right, and from Q1.E (GND) up, then up and right. They cross between C3, C4, D3 and D4.
+    a = {"type": "bare", "board": "A", "side": side, "path": [[2, 2], [3, 3]]}
+    b = {"type": "bare", "board": "A", "side": side, "path": [[2, 5], [2, 3], [3, 2]]}
+    _, _, report = run(parts=CROSS_PARTS, traces=[a, b], boards=[BOTH], library=layout_library)
+    assert any("Nets GND and N1 are joined here. That is a short." in m for m in messages(report.problems))
+
+
+@pytest.mark.parametrize("side", ["top", "bottom"])
+def test_bare_wires_of_one_net_that_cross_join(layout_library, side):
+    a = {"type": "bare", "board": "A", "side": side, "path": [[2, 2], [3, 3]]}  # from R1.1, N1
+    b = {"type": "bare", "board": "A", "side": side, "path": [[3, 5], [2, 4], [2, 3], [3, 2]]}  # from Q1.B, N1
+    lay, _, report = run(parts=CROSS_PARTS, traces=[a, b], boards=[BOTH], library=layout_library)
+    g = layout.connect(lay)
+    assert g.find(("A", 2, 2)) == g.find(("A", 3, 5))
+    assert not any("short" in m for m in messages(report.problems))
+
+
+@pytest.mark.parametrize("side", ["top", "bottom"])
+def test_parallel_wires_that_do_not_touch_stay_apart(layout_library, side):
+    a = {"type": "bare", "board": "A", "side": side, "path": [[6, 0], [9, 3]]}
+    b = {"type": "bare", "board": "A", "side": side, "path": [[7, 0], [10, 3]]}  # 1.8 mm away, all along
+    lay, _, _ = run(parts={}, traces=[a, b], boards=[BOTH], library=layout_library)
+    assert layout.crossings(lay) == []
+
+
+@pytest.mark.parametrize("side", ["top", "bottom"])
+def test_insulated_wire_crosses_bare_wire_freely(layout_library, side):
+    a = {"type": "bare", "board": "A", "side": side, "path": [[2, 2], [3, 3]]}
+    b = {"type": "insulated", "board": "A", "side": side, "path": [[2, 5], [2, 3], [3, 2]]}
+    _, _, report = run(parts=CROSS_PARTS, traces=[a, b], boards=[BOTH], library=layout_library)
+    assert not any("short" in m for m in messages(report.problems))
+
+
+def test_wires_on_two_sides_do_not_touch(layout_library):
+    a = {"type": "bare", "board": "A", "side": "top", "path": [[2, 2], [3, 3]]}
+    b = {"type": "bare", "board": "A", "side": "bottom", "path": [[2, 5], [2, 3], [3, 2]]}
+    _, _, report = run(parts=CROSS_PARTS, traces=[a, b], boards=[BOTH], library=layout_library)
+    assert not any("short" in m for m in messages(report.problems))
+
+
+# ---- the bottom side mirrors ------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("side", "rotate", "box", "pins"),
+    [
+        ("top", 0, (0.27, -2.5, 4.77, 1.7), [(0, 0), (1, 0), (2, 0)]),
+        ("bottom", 0, (-4.77, -2.5, -0.27, 1.7), [(0, 0), (-1, 0), (-2, 0)]),
+        ("top", 90, (-1.7, 0.27, 2.5, 4.77), [(0, 0), (0, 1), (0, 2)]),
+        ("bottom", 90, (-1.7, -4.77, 2.5, -0.27), [(0, 0), (0, -1), (0, -2)]),
+    ],
+)
+def test_a_body_mirrors_on_the_bottom(layout_library, side, rotate, box, pins):
+    """A TO-92: its body is off center, so a mirror that went wrong would show. Its legs spread to 3 holes, and the
+    body stays over the middle of them, 1.27 mm along from where KiCad puts it."""
+    lay, problems, _ = run(parts={"Q1": {"board": "A", "at": [5, 4], "side": side, "rotate": rotate}},
+                           library=layout_library)  # fmt: skip
+    assert problems == []
+    q1, board = lay.parts["Q1"], lay.boards["A"]
+    ax, ay = board.xy((5, 4))
+    x0, y0, x1, y1 = q1.shape.box()
+    assert (x0 - ax, y0 - ay, x1 - ax, y1 - ay) == pytest.approx(box)
+    assert [(q.node[1] - 5, q.node[2] - 4) for q in q1.pins] == pins
+
+
+@pytest.mark.parametrize(
+    ("side", "rotate", "middle", "size"),
+    [("top", 0, (3.81, 0), (6, 4)), ("bottom", 0, (-3.81, 0), (6, 4)), ("bottom", 90, (0, -3.81), (4, 6))],
+)
+def test_a_body_from_the_netlist_mirrors_on_the_bottom(layout_library, side, rotate, middle, size):
+    lay, problems, _ = round_parts(
+        layout_library, {"body": {"box": [6, 4]}}, {"BZ1": {"board": "A", "at": [5, 3], "side": side, "rotate": rotate}}
+    )
+    assert problems == []
+    ax, ay = lay.boards["A"].xy((5, 3))
+    x0, y0, x1, y1 = lay.parts["BZ1"].shape.box()
+    assert ((x0 + x1) / 2 - ax, (y0 + y1) / 2 - ay) == pytest.approx(middle)
+    assert (x1 - x0, y1 - y0) == pytest.approx(size)
+    lay, _, _ = round_parts(
+        layout_library,
+        {"body": {"circle": 9.25}},
+        {"BZ1": {"board": "A", "at": [5, 3], "side": side, "rotate": rotate}},
+    )
+    cx, cy, r = lay.parts["BZ1"].shape.circle
+    assert (cx - ax, cy - ay, r) == pytest.approx((*middle, 4.625))
+    # The footprint's mark, a small circle in the middle of the buzzer, goes where the body goes.
+    mark = lay.parts["BZ1"].marks[0]
+    assert (sum(p[0] for p in mark) / len(mark) - ax, sum(p[1] for p in mark) / len(mark) - ay) == pytest.approx(
+        middle, abs=0.02
+    )
+
+
+def test_bodies_overlap_on_the_bottom_by_their_real_outline(layout_library):
+    parts = {"BZ1": {"board": "A", "at": [5, 3], "side": "bottom"}, "R1": {"board": "A", "at": [2, 5], "to": [1, 5],
+             "side": "bottom"}}  # fmt: skip
+    _, _, report = round_parts(layout_library, {"body": {"circle": 9.25}}, parts)
+    assert not any("overlap" in m for m in messages(report.problems)), messages(report.problems)
+    _, _, report = round_parts(layout_library, {}, parts)  # KiCad's 12 mm circle reaches R1 standing at F3
+    assert any("overlap on the bottom" in m for m in messages(report.problems)), messages(report.problems)
+
+
+# ---- plain words for keys that do nothing ---------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("spec", "text"),
+    [
+        ({"offboard": True, "to": [8, 2]}, "An off-board part has no body on the board, so to and stand do nothing."),
+        ({"to": [8, 2], "rotate": 90}, "rotate does nothing when to gives both ends."),
+        ({"to": [8, 2], "stand": "2"}, "stand works only when R1 stands up, with to one hole from at."),
+    ],
+)
+def test_keys_that_would_do_nothing_are_problems(layout_library, spec, text):
+    _, problems, _ = run(parts={"R1": {"board": "A", "at": [2, 2], **spec}}, library=layout_library)
+    assert any(text in m for m in messages(problems)), messages(problems)
+
+
+def test_lands_never_names_pin_1(layout_library):
+    parts = {"J1": {"board": "A", "offboard": True, "at": [0, 7], "lands": {"a": [5, 7]}}}
+    _, problems, _ = run(parts=parts, library=layout_library)
+    assert "Pin a lands at at. lands gives the holes of the other pins only." in messages(problems)[0]
+
+
+def test_a_flying_lead_under_a_body_is_a_problem(layout_library):
+    parts = {"R1": {"board": "A", "at": [2, 2]}, "J1": {"board": "A", "offboard": True, "at": [4, 2]}}  # under R1
+    _, _, report = run(parts=parts, library=layout_library)
+    assert any(
+        "The body of R1 on the top covers the hole of J1 pin a at hole C5, where its flying lead lands." in m
+        for m in messages(report.problems)
+    ), messages(report.problems)
+
+
+def test_the_off_board_row_sits_below_a_body_that_hangs_off_the_board(layout_library):
+    parts = {"BZ1": {"board": "A", "at": [5, 7]}, "J1": {"board": "A", "offboard": True, "at": [0, 7]}}
+    lay, _, _ = round_parts(layout_library, {"body": {"box": [6, 20]}}, parts)  # 10 mm below row H, off the edge
+    board = lay.boards["A"]
+    low = lay.parts["BZ1"].shape.box()[3]
+    assert low > board.height
+    assert render.tray(lay, board)["J1"][1] == pytest.approx(low + render.TRAY)

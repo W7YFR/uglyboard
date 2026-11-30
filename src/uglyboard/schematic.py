@@ -94,6 +94,12 @@ def draw(spec: SheetSpec, combo: tuple[str, ...] = ()):
     return spec.draw(frozenset(combo)) if spec.proposals else spec.draw()
 
 
+def sheet_parts(page: Page) -> list[dict]:
+    """Each sheet's title and the refs its as-built drawing draws a symbol for, in the order of the page. A sheet
+    that gives its symbols no ref has no parts here."""
+    return [{"title": spec.title, "refs": list(draw(spec).refs)} for spec in page.sheets]
+
+
 # ---- text ------------------------------------------------------------------ #
 
 
@@ -169,19 +175,21 @@ def page_html(page: Page, nl: Netlist, layout: bool = False) -> str:
     )
 
     out = files("uglyboard").joinpath("templates/schematics.html").read_text(encoding="utf-8")
-    for key, value in (
-        ("TITLE", esc(page.title)),
-        ("INTRO", f"<p>{inline(page.intro)}</p>" if page.intro else ""),
-        ("TOC", "".join(f'<a href="{esc(href)}">{esc(text)}</a>' for href, text in links)),
-        ("BEFORE", "\n\n".join(before)),
-        ("FIGS", "\n".join(figs)),
-        ("AFTER", "\n\n".join(after)),
-        ("PARTS_TEXT", f"<p>{inline(page.parts_text)}</p>" if page.parts_text else ""),
-        ("BOM", bom),
-        ("FOOTER", f'<p class="foot">{inline(page.footer)}</p>' if page.footer else ""),
-    ):
-        out = out.replace("{{" + key + "}}", value)
-    return out
+    swaps = {
+        "TITLE": esc(page.title),
+        "INTRO": f"<p>{inline(page.intro)}</p>" if page.intro else "",
+        # The editor link shows only when uglyboard serve shows the page: its reload script unhides it.
+        "TOC": "".join(f'<a href="{esc(href)}">{esc(text)}</a>' for href, text in links)
+        + '<a id="edit-link" href="/edit" hidden>Edit the layout</a>',
+        "BEFORE": "\n\n".join(before),
+        "FIGS": "\n".join(figs),
+        "AFTER": "\n\n".join(after),
+        "PARTS_TEXT": f"<p>{inline(page.parts_text)}</p>" if page.parts_text else "",
+        "BOM": bom,
+        "FOOTER": f'<p class="foot">{inline(page.footer)}</p>' if page.footer else "",
+    }
+    # One pass, so a marker inside a value is left as it is.
+    return re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: swaps.get(m.group(1), m.group(0)), out)
 
 
 def _panel(p: Panel) -> str:
