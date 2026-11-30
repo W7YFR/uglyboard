@@ -7,6 +7,8 @@ release carries them.
 
 ## Unreleased
 
+## v0.6.0 — 2026-11-30
+
 ### Added
 
 - `uglyboard serve` has a layout editor at `/edit`. It works part by part: drag a part from the list onto the board, wire its connections, then place the next part. A line at the top says what to do next.
