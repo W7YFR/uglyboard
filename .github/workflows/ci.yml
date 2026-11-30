@@ -81,7 +81,7 @@ jobs:
       - name: Say what it will release
         run: |
           if [ "$LEVEL" = none ]; then
-            echo "Merging this changes no build input, so it releases nothing." >> "$GITHUB_STEP_SUMMARY"
+            echo "Merging this releases nothing: it changes no build input, or nothing is released yet (version 0.0.0)." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Merging this releases **v$VERSION** ($LEVEL bump from $PREVIOUS)." >> "$GITHUB_STEP_SUMMARY"
           fi

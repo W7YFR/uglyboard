@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from changelog import CHANGELOG, added, entry, unreleased
-from version import PYPROJECT, is_release_subject, is_type, read_version
+from version import PYPROJECT, UNRELEASED, is_release_subject, is_type, read_version
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = Path(__file__).resolve().parent / "version.py"
@@ -69,7 +69,9 @@ def main(argv: list[str]) -> None:
     if branch in ("main", "HEAD"):
         die("make pr runs on a branch, not on main")
 
-    ships = run(sys.executable, str(VERSION), "--ships") == "true"
+    # While nothing is released (0.0.0), no branch bumps the version.
+    unreleased_yet = read_version(PYPROJECT.read_text(encoding="utf-8")) == UNRELEASED
+    ships = not unreleased_yet and run(sys.executable, str(VERSION), "--ships") == "true"
 
     # The pending entry on main when this branch started; "" before CHANGELOG.md existed.
     base = ""
